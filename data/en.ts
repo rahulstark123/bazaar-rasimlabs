@@ -300,6 +300,7 @@ export const en = {
       title: "Open your shop.",
       lead: "Log in to see your stock, orders and shops.",
       switchText: "New to Bazaar?",
+      preview: "Preview: you can leave this empty and log in.",
     },
     signup: {
       metaTitle: "Create your shop account",

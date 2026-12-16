@@ -18,7 +18,7 @@ npm run build
 - **Colours**: `app/globals.css`
 - **Sections, in order**: `app/page.tsx`
 - **Live stock demo**: `components/stock-demo.tsx`, with its rules in `lib/demo-stock.ts`
-- **Login and signup**: `components/auth`, with form rules in `lib/auth-schema.ts`. `lib/auth-preview.ts` stands in for the server: it sends and saves nothing. Any 6 digits work as the code, and `000000` shows the wrong code message.
+- **Login and signup**: `components/auth`, with form rules in `lib/auth-schema.ts`. `lib/auth-preview.ts` stands in for the server: it sends and saves nothing. Any 6 digits work as the code, and `000000` shows the wrong code message. For now the login button opens the dashboard without any check.
 - **Owner app**: screens in `components/app`, words in `data/app-en.ts`. `components/app/store.tsx` keeps a sample business in this browser. "Start again" brings the sample back.
 - **Stock rules**: `lib/inventory/model.ts`. Stock is never stored, only added up from its entries. Money is whole paise and quantities are whole thousandths. The backend should follow the same rules.
 - **Vendors**: screens in `components/app/vendors`, words in `data/vendors-en.ts`, rules in `lib/inventory/purchases.ts`. What is owed is added up from bills, returns and payments. A saved bill is cancelled, never edited.
