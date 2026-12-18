@@ -14,7 +14,6 @@ import { appText } from "@/data/content";
 import { ALL } from "@/lib/inventory/model";
 import { formatPaise } from "@/lib/money";
 import { isOpenWebOrder, type WebOrder } from "@/lib/online/orders";
-import { saveOnline } from "@/lib/online/shop";
 import { cn } from "@/lib/utils";
 
 const { webOrders: text, online } = appText;
@@ -65,7 +64,7 @@ function OrderCard({ order }: { order: WebOrder }) {
 }
 
 export function OrdersScreen() {
-  const { state, scope, keep } = useStore();
+  const { state, scope, keepOrSay } = useStore();
   const orders = state.webOrders.filter((order) => scope === ALL || order.shopId === scope);
   const count = (group: Group) => orders.filter((order) => groupOf(order) === group).length;
   const [group, setGroup] = useState<Group>(() => (count("new") || !count("progress") ? "new" : "progress"));
@@ -120,7 +119,7 @@ export function OrdersScreen() {
                 <p className="font-medium">{shops.length > 1 || scope === ALL ? `${text.taking}, ${shop.name}` : text.taking}</p>
                 {paused && <p className="text-sm font-medium text-notice">{text.pausedNow}</p>}
               </div>
-              <Switch checked={!paused} label={`${text.taking}, ${shop.name}`} onChange={() => keep(saveOnline(state, shop.id, { paused: !paused }), paused ? online.resumed : online.paused)} />
+              <Switch checked={!paused} label={`${text.taking}, ${shop.name}`} onChange={() => keepOrSay("saveOnline", { shopId: shop.id, change: { paused: !paused } }, paused ? online.resumed : online.paused)} />
             </div>
           );
         })}

@@ -1,29 +1,35 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
-import { Camera, Star, X } from "lucide-react";
+import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { Camera, LoaderCircle, Star, X } from "lucide-react";
+import { usePhotoUpload } from "@/components/app/use-photo-upload";
 import { FieldError } from "@/components/ui/field";
 import { appText } from "@/data/content";
 import { MAX_PHOTOS } from "@/lib/inventory/model";
-import { readPhoto } from "@/lib/photo";
 import { cn } from "@/lib/utils";
 
-const { form: text, errors } = appText;
+const { form: text } = appText;
 /** The round mark is small so the photo stays visible, but the place to tap is full size. */
 const tool = "group inline-flex size-11 cursor-pointer items-center justify-center rounded-full";
 const mark = "flex size-8 items-center justify-center rounded-full bg-cobalt-950/85 text-white group-hover:bg-cobalt-950";
 
+type PhotoListProps = {
+  photos: string[];
+  onChange: Dispatch<SetStateAction<string[]>>;
+  /** Tells the form to wait while photos are being saved. */
+  onBusy: (busy: boolean) => void;
+};
+
 /** Several photos of one product. The first is shown in lists, and any other can be made the first. */
-export function PhotoList({ photos, onChange }: { photos: string[]; onChange: (photos: string[]) => void }) {
-  const [error, setError] = useState<string>();
+export function PhotoList({ photos, onChange, onBusy }: PhotoListProps) {
+  const { busy, error, upload } = usePhotoUpload("product");
+  useEffect(() => onBusy(busy), [busy, onBusy]);
 
   async function add(files: File[]) {
-    if (!files.length) return;
-    const read = await Promise.all(files.slice(0, MAX_PHOTOS - photos.length).map((file) => readPhoto(file)));
-    const good = read.filter((photo) => photo !== null);
-    setError(good.length === read.length ? undefined : errors.photo);
-    if (good.length) onChange([...photos, ...good]);
+    const saved = await upload(files.slice(0, MAX_PHOTOS - photos.length));
+    // Others may have been removed while these were on their way.
+    if (saved.length) onChange((now) => [...now, ...saved]);
   }
 
   return (
@@ -56,14 +62,15 @@ export function PhotoList({ photos, onChange }: { photos: string[]; onChange: (p
                 type="file"
                 accept="image/*"
                 multiple
+                disabled={busy}
                 className="sr-only"
                 onChange={(event) => {
                   void add([...(event.target.files ?? [])]);
                   event.target.value = "";
                 }}
               />
-              <Camera className="size-6 text-brand" aria-hidden="true" />
-              {photos.length ? text.morePhotos : text.photo}
+              {busy ? <LoaderCircle className="size-6 animate-spin text-brand motion-reduce:animate-none" aria-hidden="true" /> : <Camera className="size-6 text-brand" aria-hidden="true" />}
+              <span aria-live="polite">{busy ? text.savingPhoto : photos.length ? text.morePhotos : text.photo}</span>
             </label>
           </li>
         )}

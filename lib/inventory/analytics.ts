@@ -1,4 +1,4 @@
-import { ALL, findVariant, freeStock, stockIn, variantName, type Product, type Sale, type Scope, type Shop, type State } from "@/lib/inventory/model";
+import { ALL, findVariant, freeStock, isBill, stockIn, variantName, type Product, type Sale, type Scope, type Shop, type State } from "@/lib/inventory/model";
 import { productRows, rangeBefore, salesIn, sumSales, type Range } from "@/lib/inventory/reports";
 import { dayKey, daysAgoKey, hourOf } from "@/lib/inventory/time";
 import type { WebOrder } from "@/lib/online/orders";
@@ -17,7 +17,7 @@ export const change = (now: number, before: number) => (before > 0 ? Math.round(
 /** Bills by weekday and hour. Monday is 0. Only the hours in use are listed, from the first to the last. */
 export function busyTimes(sales: Sale[]) {
   const counts = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
-  for (const sale of sales) counts[(new Date(dayKey(sale.at)).getUTCDay() + 6) % 7][hourOf(sale.at)] += 1;
+  for (const sale of sales.filter(isBill)) counts[(new Date(dayKey(sale.at)).getUTCDay() + 6) % 7][hourOf(sale.at)] += 1;
   const used = Array.from({ length: 24 }, (_, hour) => hour).filter((hour) => counts.some((day) => day[hour] > 0));
   const hours = used.length ? Array.from({ length: used[used.length - 1] - used[0] + 1 }, (_, position) => used[0] + position) : [];
   let best = { day: 0, hour: hours[0] ?? 0, bills: 0 };
@@ -62,7 +62,7 @@ export function runningOut(state: State, scope: Scope, within: number, now = Dat
     for (const [variantId, quantity] of sold) {
       const found = findVariant(state.products, variantId);
       const left = stockIn(free, state.shops, variantId, shop.id);
-      if (!found || left <= 0) continue;
+      if (!found || left <= 0 || quantity <= 0) continue;
       const lasts = Math.floor((left * days) / quantity);
       if (lasts <= within) result.push({ product: found.product, variantId, name: variantName(found.product, found.variant), shop, left, perDay: Math.round(quantity / days), days: lasts });
     }
@@ -75,7 +75,7 @@ const MIN_TOGETHER = 3;
 export function boughtTogether(state: State, sales: Sale[]) {
   const alone = new Map<string, number>();
   const pairs = new Map<string, { first: string; second: string; bills: number }>();
-  for (const sale of sales) {
+  for (const sale of sales.filter(isBill)) {
     const ids = [...new Set(sale.lines.flatMap((line) => findVariant(state.products, line.variantId)?.product.id ?? []))].sort();
     ids.forEach((id, position) => {
       alone.set(id, (alone.get(id) ?? 0) + 1);

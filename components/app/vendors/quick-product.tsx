@@ -7,7 +7,7 @@ import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
 import { Dialog, Field, FormError, SelectField } from "@/components/ui/field";
 import { appText } from "@/data/content";
-import { newAbout, saveProduct } from "@/lib/inventory/model";
+import { newAbout } from "@/lib/inventory/model";
 import { UNITS } from "@/lib/inventory/quantity";
 import { productSchema } from "@/lib/inventory/schema";
 
@@ -22,12 +22,11 @@ export function QuickProduct({ name, shopId, onAdded, onClose }: { name: string;
     resolver: zodResolver(productSchema),
     defaultValues: { name, unit: "piece", category: "", brand: "", gst: "0", hsn: "", lowAt: "", batch: "", expiry: "", about: newAbout(), variants: [{ label: "", price: "", mrp: "", cost: "", sku: "", barcode: "", opening: "" }] },
   });
-  const submit = handleSubmit(({ gst, expiry, ...values }) => {
-    const outcome = saveProduct(store.state, { ...values, gst: Number(gst), expiry: expiry || null, photos: [] }, shopId, store.actor());
-    const problem = store.keep(outcome, `${values.name} ${labels.saved}`);
-    setError(problem);
-    if (!outcome.ok) return;
-    onAdded(outcome.state.products.find((product) => product.id === outcome.id)!.variants[0].id);
+  const submit = handleSubmit(async ({ gst, expiry, ...values }) => {
+    const saved = await store.keep("saveProduct", { shopId, product: { ...values, gst: Number(gst), expiry: expiry || null, photos: [] } }, `${values.name} ${labels.saved}`);
+    if (!saved.ok) return setError(saved.message);
+    const added = saved.state.products.find((product) => product.id === saved.id);
+    if (added) onAdded(added.variants[0].id);
     onClose();
   });
   return (

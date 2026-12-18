@@ -1,6 +1,6 @@
 /** Words for moving goods between shops. Part of data/app-en.ts. */
 export const transfersEn = {
-  tabs: { stock: "Changes", transfers: "Between shops" },
+  tabs: { stock: "In stock", changes: "Changes", transfers: "Between shops" },
   send: "Send to a shop",
   sendTitle: "Send to another shop",
   sendLead: "The goods leave the first shop now. The second shop gets them when it says they came.",

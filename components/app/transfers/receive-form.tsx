@@ -8,13 +8,13 @@ import { ChoicePill, Dialog, DialogCancel, Field, FieldError, FormError } from "
 import { appText } from "@/data/content";
 import { findVariant } from "@/lib/inventory/model";
 import { allowsDecimals, formatQuantity, parseQuantity } from "@/lib/inventory/quantity";
-import { LOSSES, receiveTransfer, type Loss, type Transfer } from "@/lib/inventory/transfers";
+import { LOSSES, type Loss, type Transfer } from "@/lib/inventory/transfers";
 
 const { transfers: text } = appText;
 
 /** Starts with everything as received, so a full delivery is one tap. */
 export function ReceiveForm({ transfer, onClose }: { transfer: Transfer; onClose: () => void }) {
-  const { state, keep, actor } = useStore();
+  const { state, keep } = useStore();
   const [typed, setTyped] = useState<Record<string, string>>(() => Object.fromEntries(transfer.lines.map((line) => [line.variantId, formatQuantity(line.quantity).replace(/,/g, "")])));
   const [loss, setLoss] = useState<Loss | null>(null);
   const [reason, setReason] = useState("");
@@ -23,13 +23,18 @@ export function ReceiveForm({ transfer, onClose }: { transfer: Transfer; onClose
   const fromName = shopName(transfer.fromId);
   const short = transfer.lines.some((line) => (parseQuantity(typed[line.variantId]) ?? line.quantity) < line.quantity);
 
-  function save() {
-    const received = Object.fromEntries(transfer.lines.map((line) => [line.variantId, parseQuantity(typed[line.variantId]) ?? NaN]));
-    const outcome = receiveTransfer(state, transfer.id, { received, loss, reason: reason.trim() }, actor());
-    const message = keep(outcome, `${transfer.number} ${text.receivedNow}`);
-    if (outcome.ok) return onClose();
-    setProblem({ message: message!, variantId: outcome.variantId });
-    if (outcome.variantId) document.getElementById(`got-${outcome.variantId}`)?.focus();
+  async function save() {
+    const wrong = (message: string, variantId?: string) => {
+      setProblem({ message, variantId });
+      if (variantId) document.getElementById(`got-${variantId}`)?.focus();
+    };
+    const counts = transfer.lines.map(({ variantId }) => ({ variantId, count: parseQuantity(typed[variantId]) }));
+    const unread = counts.find(({ count }) => count === null);
+    if (unread) return wrong(appText.errors.quantity, unread.variantId);
+    const received = Object.fromEntries(counts.map(({ variantId, count }) => [variantId, count ?? 0]));
+    const saved = await keep("receiveTransfer", { transferId: transfer.id, received, loss, reason: reason.trim() }, `${transfer.number} ${text.receivedNow}`);
+    if (saved.ok) onClose();
+    else wrong(saved.message, saved.variantId);
   }
 
   return (
@@ -39,7 +44,7 @@ export function ReceiveForm({ transfer, onClose }: { transfer: Transfer; onClose
         className="mt-5 grid gap-6"
         onSubmit={(event) => {
           event.preventDefault();
-          save();
+          void save();
         }}
       >
         <ul className="divide-y divide-border border-y border-border">

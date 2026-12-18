@@ -11,7 +11,6 @@ import { Dialog, Field, FieldError, FormError, SelectField } from "@/components/
 import { appText } from "@/data/content";
 import { lowStock, stockIn, variantName } from "@/lib/inventory/model";
 import { ONE, allowsDecimals, formatQuantity, parseQuantity } from "@/lib/inventory/quantity";
-import { sendTransfer } from "@/lib/inventory/transfers";
 
 const { transfers: text } = appText;
 const plain = (quantity: number) => formatQuantity(quantity).replace(/,/g, "");
@@ -73,16 +72,15 @@ export function SendForm({ fromId, toId, variantId, search: startSearch = "", on
   }
   const other = (shopId: string) => state.shops.find((shop) => shop.id !== shopId)!.id;
 
-  function save() {
-    const outcome = sendTransfer(state, { fromId: from, toId: to, note: note.trim(), lines: chosen.map((id) => ({ variantId: id, quantity: parseQuantity(typed[id]) ?? 0 })) }, store.actor());
-    const message = store.keep(outcome, outcome.ok ? `${outcome.state.transfers[0].number} ${text.saved}` : "");
-    if (!outcome.ok) {
-      setProblem({ message: message!, variantId: outcome.variantId });
-      if (outcome.variantId) document.getElementById(`send-${outcome.variantId}`)?.focus();
+  async function save() {
+    const saved = await store.keep("sendTransfer", { fromId: from, toId: to, note: note.trim(), lines: chosen.map((id) => ({ variantId: id, quantity: parseQuantity(typed[id]) ?? 0 })) }, (next) => `${next.transfers[0].number} ${text.saved}`);
+    if (!saved.ok) {
+      setProblem({ message: saved.message, variantId: saved.variantId });
+      if (saved.variantId) document.getElementById(`send-${saved.variantId}`)?.focus();
       return;
     }
     onClose();
-    onSaved(outcome.id);
+    onSaved(saved.id);
   }
 
   return (
@@ -92,7 +90,7 @@ export function SendForm({ fromId, toId, variantId, search: startSearch = "", on
         className="mt-6 grid gap-6"
         onSubmit={(event) => {
           event.preventDefault();
-          save();
+          void save();
         }}
       >
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end">

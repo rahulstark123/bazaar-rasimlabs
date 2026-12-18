@@ -73,6 +73,9 @@ export async function SiteFooter() {
         <div className="mt-14 flex flex-col justify-between gap-x-8 border-t border-white/15 pt-4 text-sm text-white/75 md:flex-row md:items-center">
           <p>
             © {year} {SITE.fullName}. {footer.rights}
+            <a href="/places/LICENSE.txt" className="mt-1 block w-fit text-white/65 hover:underline">
+              {footer.places}
+            </a>
           </p>
           <p className="flex gap-6">
             {LEGAL.map((link) => (

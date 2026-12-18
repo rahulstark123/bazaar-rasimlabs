@@ -12,7 +12,7 @@ import { BackLink, Missing, ReasonDialog, paths } from "@/components/app/vendors
 import { Button } from "@/components/ui/button";
 import { appText } from "@/data/content";
 import { findVariant, variantName } from "@/lib/inventory/model";
-import { moveOrder, orderStatus, receivedOn } from "@/lib/inventory/purchases";
+import { orderStatus, receivedOn } from "@/lib/inventory/purchases";
 import { formatQuantity } from "@/lib/inventory/quantity";
 import { formatDate } from "@/lib/inventory/time";
 import { formatPaise } from "@/lib/money";
@@ -24,7 +24,7 @@ const { orders: text, bills } = appText.vendors;
 export function OrderDetail() {
   const openForm = useOpenForm();
   const { id } = useParams<{ id: string }>();
-  const { state, keep } = useStore();
+  const { state, business, keep, keepOrSay } = useStore();
   const [asking, setAsking] = useState<"cancelled" | "closed" | null>(null);
   const order = state.orders.find((item) => item.id === id);
   const vendor = state.vendors.find((item) => item.id === order?.vendorId);
@@ -42,7 +42,7 @@ export function OrderDetail() {
 
   // Rates are left out on purpose: the owner may not want to share what they expect to pay.
   const message = [
-    `${order.number} ${text.message.from} ${appText.business}`,
+    `${order.number} ${text.message.from} ${business}`,
     "",
     ...lines.map((line, index) => `${index + 1}. ${line.name}: ${amount(line.quantity, line.unit)}`),
     "",
@@ -54,7 +54,7 @@ export function OrderDetail() {
     .join("\n")
     .trim();
   const markOrdered = () => {
-    if (status === "draft") keep(moveOrder(state, order.id, "ordered"), text.nowOrdered);
+    if (status === "draft") void keepOrSay("moveOrder", { orderId: order.id, stage: "ordered", reason: "" }, text.nowOrdered);
   };
 
   return (
@@ -177,7 +177,7 @@ export function OrderDetail() {
           title={asking === "closed" ? `${text.close}?` : text.cancelTitle}
           lead={asking === "closed" ? text.closed : text.cancelText}
           action={asking === "closed" ? text.close : text.cancel}
-          onConfirm={(reason) => keep(moveOrder(state, order.id, asking, reason), asking === "closed" ? text.closeDone : text.cancelDone)}
+          onConfirm={(reason) => keep("moveOrder", { orderId: order.id, stage: asking, reason }, asking === "closed" ? text.closeDone : text.cancelDone)}
           onClose={() => setAsking(null)}
         />
       )}

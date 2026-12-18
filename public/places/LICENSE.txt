@@ -1,0 +1,3 @@
+The place lists in this folder are made from the Countries States Cities Database
+(https://github.com/dr5hn/countries-states-cities-database), shortened to names only.
+They are available under the Open Database License: https://opendatacommons.org/licenses/odbl/1-0/

@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // `next dev` would print what is sent to the login actions, and that includes passwords.
+  logging: { serverFunctions: false },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

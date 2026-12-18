@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 export function Tabs({ label, items }: { label: string; items: { href: string; label: string }[] }) {
   const pathname = usePathname();
   return (
-    <nav aria-label={label} className="mt-7 flex gap-7 border-b border-border">
+    <nav aria-label={label} className="mt-7 flex gap-6 border-b sm:gap-7 border-border">
       {items.map((item) => (
         <Link
           key={item.href}

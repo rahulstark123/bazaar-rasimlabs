@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { ACCOUNT_NUMBER, IFSC, UPI_ID } from "@/lib/payments-schema";
 import { appText } from "@/data/content";
-import { phoneSchema } from "@/lib/auth-schema";
+import { phoneSchema } from "@/lib/phone-schema";
 import { isGstin } from "@/lib/gstin";
 import { GST_MODES, PAY_MODES, type BillLineInput } from "@/lib/inventory/purchases";
 import { ONE, parseQuantity } from "@/lib/inventory/quantity";
@@ -25,7 +26,9 @@ const readPercent = (value: string) => {
   return hundredths !== null && hundredths <= 10_000 ? hundredths : null;
 };
 const date = z.iso.date(errors.date);
-const pastDate = date.refine((value) => value <= dayKey(Date.now()), errors.futureDate);
+// The server does not know the owner's zone, so it allows the date in the zone that is furthest ahead (UTC+14).
+const today = () => (typeof window === "undefined" ? new Date(Date.now() + 14 * 3_600_000).toISOString().slice(0, 10) : dayKey(Date.now()));
+const pastDate = date.refine((value) => value <= today(), errors.futureDate);
 
 export const TERM_DAYS = ["0", "7", "15", "30", "45", "60"] as const;
 
@@ -41,9 +44,9 @@ export const vendorSchema = z
     termDays: z.enum(TERM_DAYS),
     opening: money,
     openingSide: z.enum(["owe", "advance"]),
-    upi: z.string().trim().regex(/^([\w.-]{2,}@[a-z][a-z0-9]+)?$/i, errors.upi),
-    account: z.string().trim().regex(/^(\d{9,18})?$/, errors.account),
-    ifsc: z.string().trim().toUpperCase().regex(/^([A-Z]{4}0[A-Z0-9]{6})?$/, errors.ifsc),
+    upi: z.string().trim().refine((value) => !value || UPI_ID.test(value), errors.upi),
+    account: z.string().trim().refine((value) => !value || ACCOUNT_NUMBER.test(value), errors.account),
+    ifsc: z.string().trim().toUpperCase().refine((value) => !value || IFSC.test(value), errors.ifsc),
     note: text(300),
   })
   .superRefine(({ account, ifsc }, ctx) => {

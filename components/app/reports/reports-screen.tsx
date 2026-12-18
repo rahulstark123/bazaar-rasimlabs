@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { Download, Printer } from "lucide-react";
+import { Download, Lock, Printer } from "lucide-react";
 import { Empty, PageHeading, ProductPicture, amount, sectionTitle } from "@/components/app/parts";
+import { PLAN_PAGE, useCanUse } from "@/components/app/plan-lock";
 import { SalesChart } from "@/components/app/reports/sales-chart";
 import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
 import { ChoicePill, Field } from "@/components/ui/field";
 import { appText } from "@/data/content";
 import { download, toCsv } from "@/lib/csv";
-import { ALL, findVariant } from "@/lib/inventory/model";
+import { ALL, creditOf, findVariant, lineNet, type Sale } from "@/lib/inventory/model";
 import { ONE } from "@/lib/inventory/quantity";
 import {
   PERIODS, buckets, byCategory, byPayment, byPerson, byPlace, byShop, daysIn, lineProfit, losses, productRows, rangeBefore, rangeOf, salesIn, stockValue, sumSales, unsold,
@@ -22,6 +23,15 @@ import { formatPaise } from "@/lib/money";
 const { reports: text } = appText;
 const FIRST = 8;
 const SORTS = ["sales", "profit", "quantity"] as const;
+/** The Free plan shows the last week only. */
+const FREE_PERIODS = ["today", "yesterday", "week"] as const;
+
+/** "Cash 100, UPI 50". Minus signs show money given back. */
+const paidBy = (sale: Sale) =>
+  ([["cash", sale.paid.cash], ["upi", sale.paid.upi], ["credit", creditOf(sale)]] as const)
+    .filter(([, money]) => money !== 0)
+    .map(([way, money]) => `${text.payments[way]} ${money / 100}`)
+    .join(", ");
 
 const percent = (part: number, whole: number) => Math.round((part / whole) * 100);
 
@@ -35,7 +45,7 @@ function Headline({ label, value, children }: { label: string; value: number; ch
   );
 }
 
-function Products({ rows }: { rows: ProductRow[] }) {
+function Products({ rows, withProfit }: { rows: ProductRow[]; withProfit: boolean }) {
   const [sort, setSort] = useState<(typeof SORTS)[number]>("sales");
   const [all, setAll] = useState(false);
   // Goods without a known profit go last, because nothing can be said about them.
@@ -46,7 +56,7 @@ function Products({ rows }: { rows: ProductRow[] }) {
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <h2 className={sectionTitle}>{text.products}</h2>
         <div role="radiogroup" aria-label={text.sortBy} className="flex gap-2 print:hidden">
-          {SORTS.map((key) => (
+          {SORTS.filter((key) => withProfit || key !== "profit").map((key) => (
             <ChoicePill key={key} type="radio" name="report-sort" checked={sort === key} onChange={() => setSort(key)}>
               {text.sorts[key]}
             </ChoicePill>
@@ -58,7 +68,7 @@ function Products({ rows }: { rows: ProductRow[] }) {
           <tr className="border-b-2 border-foreground text-sm">
             <th scope="col" className="py-2.5 pr-3 font-semibold">{text.product}</th>
             <th scope="col" className="px-3 py-2.5 text-right font-semibold">{text.sales}</th>
-            <th scope="col" className="py-2.5 pl-3 text-right font-semibold">{text.profit}</th>
+            {withProfit && <th scope="col" className="py-2.5 pl-3 text-right font-semibold">{text.profit}</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
@@ -74,7 +84,7 @@ function Products({ rows }: { rows: ProductRow[] }) {
                 </Link>
               </th>
               <td className="px-3 py-3 text-right font-semibold">{formatPaise(sales)}</td>
-              <td className="py-3 pl-3 text-right">
+              {withProfit && <td className="py-3 pl-3 text-right">
                 {profit !== null && (
                   <>
                     <span className="font-semibold">{formatPaise(profit)}</span>
@@ -82,7 +92,7 @@ function Products({ rows }: { rows: ProductRow[] }) {
                   </>
                 )}
                 {unknown > 0 && <span className="block text-sm text-notice">{text.noCost}</span>}
-              </td>
+              </td>}
             </tr>
           ))}
         </tbody>
@@ -135,6 +145,8 @@ const Rows = ({ rows }: { rows: [string, number][] }) => (
 
 export function ReportsScreen() {
   const { state, index, scope, say } = useStore();
+  const full = useCanUse("reports");
+  const periods = full ? PERIODS : FREE_PERIODS;
   const [period, setPeriod] = useState<Period>("week");
   const [custom, setCustom] = useState<Range>(() => ({ from: daysAgoKey(29), to: daysAgoKey(0) }));
   const [allUnsold, setAllUnsold] = useState(false);
@@ -158,12 +170,12 @@ export function ReportsScreen() {
   function save() {
     const { columns } = text;
     const rows = [...sales].reverse().flatMap((sale) => {
-      const start = [dayKey(sale.at), clockTime(sale.at), state.webOrders.find((order) => order.id === sale.orderId)?.number ?? sale.id.toUpperCase(), shopName(sale.shopId), text.places[sale.orderId ? "online" : "counter"], sale.by, text.payments[sale.payment]];
+      const start = [dayKey(sale.at), clockTime(sale.at), sale.number, shopName(sale.shopId), text.places[sale.orderId ? "online" : "counter"], state.customers.find((customer) => customer.id === sale.customerId)?.name ?? "", sale.by, paidBy(sale)];
       const items = sale.lines.map((line) => {
         const profit = lineProfit(line);
-        return [...start, line.name, line.quantity / ONE, appText.units[findVariant(state.products, line.variantId)?.product.unit ?? "piece"], line.price / 100, line.total / 100, line.cost === null ? "" : line.cost / 100, profit === null ? "" : profit / 100];
+        return [...start, line.name, line.quantity / ONE, appText.units[findVariant(state.products, line.variantId)?.product.unit ?? "piece"], line.price / 100, line.off / 100, lineNet(line) / 100, line.cost === null ? "" : line.cost / 100, profit === null ? "" : profit / 100];
       });
-      return sale.fee ? [...items, [...start, text.delivery, "", "", "", sale.fee / 100, "", ""]] : items;
+      return sale.fee ? [...items, [...start, text.delivery, "", "", "", "", sale.fee / 100, "", ""]] : items;
     });
     download(`bazaar-sales-${range.from}-to-${range.to}.csv`, toCsv([Object.values(columns), ...rows]));
     say(text.downloaded);
@@ -176,10 +188,10 @@ export function ReportsScreen() {
         lead={[scope === ALL ? appText.allShops : shopName(scope), rangeWords].join(", ")}
         action={
           <div className="flex flex-wrap gap-3 print:hidden">
-            <Button variant="outline" disabled={sales.length === 0} onClick={save} className="h-13 px-6 text-base">
+            {full && <Button variant="outline" disabled={sales.length === 0} onClick={save} className="h-13 px-6 text-base">
               <Download aria-hidden="true" />
               {text.download}
-            </Button>
+            </Button>}
             <Button variant="outline" onClick={() => window.print()} className="h-13 px-6 text-base">
               <Printer aria-hidden="true" />
               {text.print}
@@ -188,12 +200,21 @@ export function ReportsScreen() {
         }
       />
       <div role="radiogroup" aria-label={text.period} className="-mx-4 mt-7 flex gap-2 overflow-x-auto px-4 py-1.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 print:hidden">
-        {PERIODS.map((value) => (
+        {periods.map((value) => (
           <ChoicePill key={value} type="radio" name="report-period" checked={period === value} onChange={() => setPeriod(value)}>
             {text.periods[value]}
           </ChoicePill>
         ))}
       </div>
+      {!full && (
+        <p className="mt-3 text-pretty text-muted-foreground print:hidden">
+          <Lock className="mr-1.5 inline size-4 align-[-2px]" aria-hidden="true" />
+          {appText.plan.locked.reports}{" "}
+          <Link href={PLAN_PAGE} className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-4">
+            {appText.plan.locked.go}
+          </Link>
+        </p>
+      )}
       {period === "custom" && (
         <div className="mt-4 grid max-w-md grid-cols-2 gap-4 print:hidden">
           <Field id="report-from" type="date" max={daysAgoKey(0)} label={text.from} value={custom.from} error={datesWrong ? text.datesWrong : undefined} onChange={({ target }) => setCustom({ ...custom, from: target.value })} />
@@ -207,10 +228,10 @@ export function ReportsScreen() {
         </div>
       ) : (
         <>
-          <div className="mt-9 grid gap-10 sm:grid-cols-2">
+          <div className={full ? "mt-9 grid gap-10 sm:grid-cols-2" : "mt-9"}>
             <Headline label={text.sales} value={sums.sales}>
               <p>
-                {sums.bills} {sums.bills === 1 ? text.bill : text.bills}, {formatPaise(Math.round(sums.sales / sums.bills / 100) * 100)} {text.average}.
+                {sums.bills} {sums.bills === 1 ? text.bill : text.bills}, {sums.bills > 0 && `${formatPaise(Math.round(sums.sales / sums.bills / 100) * 100)} ${text.average}`}.
               </p>
               {before.bills > 0 && (
                 <p>
@@ -223,7 +244,7 @@ export function ReportsScreen() {
                 </p>
               )}
             </Headline>
-            <Headline label={text.profit} value={sums.profit}>
+            {full && <Headline label={text.profit} value={sums.profit}>
               {known > 0 && (
                 <p>
                   {percent(sums.profit, known)}% {text.ofSales}.{before.bills > 0 && ` ${beforeWords}: ${formatPaise(before.profit)}.`}
@@ -238,12 +259,12 @@ export function ReportsScreen() {
                   </Link>
                 </p>
               )}
-            </Headline>
+            </Headline>}
           </div>
           <div className="mt-14">
             <SalesChart key={`${range.from}/${range.to}/${scope}`} bars={buckets(sales, range)} />
           </div>
-          <Products rows={productRows(state, sales)} />
+          <Products rows={productRows(state, sales)} withProfit={full} />
           <div className="mt-14 grid gap-x-14 gap-y-10 sm:grid-cols-2">
             <Split title={text.splits.category} shares={byCategory(state, sales)} name={(key) => key || text.other} />
             <div className="grid content-start gap-10">

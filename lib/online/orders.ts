@@ -1,4 +1,4 @@
-import { indexStock, findVariant, freeStock, stockIn, type Actor, type Entry, type Outcome, type Payment, type SaleLine, type State } from "@/lib/inventory/model";
+import { indexStock, findVariant, freeStock, nextNumber, stockIn, type Actor, type Entry, type Outcome, type Payment, type SaleLine, type State } from "@/lib/inventory/model";
 import { ONE, allowsDecimals } from "@/lib/inventory/quantity";
 import { cartTotals, readCart, type Cart } from "@/lib/online/shop";
 
@@ -43,6 +43,7 @@ export function placeWebOrder(state: State, { shopId, cart, ...customer }: WebOr
   if (!shop || !shop.online.live) return { ok: false, error: "unknown" };
   if (shop.online.paused) return { ok: false, error: "shopPaused" };
   if (!shop.online[customer.way]) return { ok: false, error: "wayOff" };
+  if (!state.pay.online[customer.payment]) return { ok: false, error: "payOff" };
   const lines = readCart(state, freeStock(state), shop, cart);
   if (lines.length === 0) return { ok: false, error: "emptySale" };
   for (const { variantId, product, quantity, short } of lines) {
@@ -56,7 +57,7 @@ export function placeWebOrder(state: State, { shopId, cart, ...customer }: WebOr
     ...customer,
     address: customer.way === "delivery" ? customer.address : "",
     id,
-    number: `B-${101 + state.webOrders.length}`,
+    number: nextNumber("B", state.webOrders, 101),
     shopId,
     at,
     paid: false,
@@ -90,7 +91,7 @@ export function moveWebOrder(state: State, orderId: string, to: WebStatus, { at,
   const entries = order.lines.map<Entry>((line, position) => ({
     id: `e${state.nextId + 1 + position}`, at, by, shopId: order.shopId, variantId: line.variantId, kind: "onlineSale", change: -line.quantity, reason: order.number,
   }));
-  const sale = { id: `s${state.nextId}`, at, by, shopId: order.shopId, payment: order.payment, orderId: order.id, fee: order.fee, lines: order.lines.map((line) => ({ ...line, cost: findVariant(state.products, line.variantId)?.variant.cost ?? null })), total: order.total };
+  const sale = { id: `s${state.nextId}`, at, by, shopId: order.shopId, number: order.number, discount: 0, paid: { cash: 0, upi: 0, [order.payment]: order.total }, customerId: null, returnOf: null, cancelled: null, reason: "", orderId: order.id, fee: order.fee, lines: order.lines.map((line) => ({ ...line, cost: findVariant(state.products, line.variantId)?.variant.cost ?? null, off: 0 })), total: order.total };
   return { ok: true, id: order.id, state: { ...change(state, moved), sales: [sale, ...state.sales], entries: [...entries, ...state.entries], nextId: state.nextId + 1 + entries.length } };
 }
 

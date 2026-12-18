@@ -3,7 +3,7 @@ import { appText } from "@/data/content";
 import { FOODS, MAX_FACTS, STOCK_KINDS, TAGS } from "@/lib/inventory/model";
 import { allowsDecimals, parseQuantity, UNITS } from "@/lib/inventory/quantity";
 import { parseRupees } from "@/lib/money";
-import { phoneSchema } from "@/lib/auth-schema";
+import { phoneSchema } from "@/lib/phone-schema";
 
 const { errors } = appText;
 export const GST_RATES = ["0", "5", "18", "40"] as const;

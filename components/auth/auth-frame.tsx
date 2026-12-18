@@ -9,7 +9,10 @@ import type { ShopType } from "@/lib/auth-schema";
 import { SITE } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
-export type ShopPreview = { name: string; slug: string; type?: ShopType };
+export type ShopPreview = { name: string; slug: string; code?: string; type?: ShopType };
+
+/** Shown beside the forms of people who already have a shop. */
+export const SAMPLE_SHOP = { name: content.hero.shopName, slug: "sharma-general-store", code: "k7m2qx", type: "kirana" } as const;
 
 /** What stands on the two shelves for each kind of shop. */
 const STOCK: Record<ShopType, [Good, Good, Good, Good, Good, Good]> = {
@@ -54,7 +57,7 @@ function Facade({ shop }: { shop: ShopPreview }) {
           </div>
         ))}
         <div className="mt-10 bg-cobalt-950 px-6 py-6 text-center text-sm text-white">
-          {new URL(SITE.url).host}/<span className="font-semibold text-sand-200">{shop.slug || "your-shop"}</span>
+          {new URL(SITE.url).host}/{shop.code ?? content.auth.codePlace}/<span className="font-semibold text-sand-200">{shop.slug || "your-shop"}</span>
         </div>
       </div>
     </div>

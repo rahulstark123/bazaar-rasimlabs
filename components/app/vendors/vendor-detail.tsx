@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { appText } from "@/data/content";
 import { stateName } from "@/lib/gstin";
 import { variantName } from "@/lib/inventory/model";
-import { cancelPayment, isOpenOrder, lastBought, orderStatus, vendorAccount, vendorDues, type AccountRow } from "@/lib/inventory/purchases";
+import { isOpenOrder, lastBought, orderStatus, vendorAccount, vendorDues, type AccountRow } from "@/lib/inventory/purchases";
 import { formatDate } from "@/lib/inventory/time";
 import { formatPaise } from "@/lib/money";
 import { cn, newTab } from "@/lib/utils";
@@ -60,7 +60,7 @@ function AccountLine({ row, onCancel }: { row: AccountRow; onCancel: (paymentId:
 export function VendorDetail() {
   const openForm = useOpenForm();
   const { id } = useParams<{ id: string }>();
-  const { state, keep, actor } = useStore();
+  const { state, keep } = useStore();
   const [paying, setPaying] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
   const vendor = state.vendors.find((item) => item.id === id);
@@ -237,7 +237,7 @@ export function VendorDetail() {
       </div>
       {paying && <PaymentDialog vendor={vendor} onClose={() => setPaying(false)} />}
       {cancelling && (
-        <ReasonDialog title={pay.cancelTitle} lead={pay.cancelText} action={pay.cancelAction} onConfirm={(reason) => keep(cancelPayment(state, cancelling, reason, actor()), pay.cancelDone)} onClose={() => setCancelling(null)} />
+        <ReasonDialog title={pay.cancelTitle} lead={pay.cancelText} action={pay.cancelAction} onConfirm={(reason) => keep("cancelPayment", { paymentId: cancelling, reason }, pay.cancelDone)} onClose={() => setCancelling(null)} />
       )}
     </>
   );

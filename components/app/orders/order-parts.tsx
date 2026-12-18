@@ -4,13 +4,15 @@ import { useEffect, useState } from "react";
 import { amount } from "@/components/app/parts";
 import { useStore } from "@/components/app/store";
 import { Badge, ReasonDialog } from "@/components/app/vendors/vendor-parts";
+import { PayQr } from "@/components/pay-qr";
 import { Button } from "@/components/ui/button";
 import { ChoicePill, Dialog, FormError } from "@/components/ui/field";
 import { appText } from "@/data/content";
 import { findVariant, type Payment, type State } from "@/lib/inventory/model";
 import { formatDate, formatTime } from "@/lib/inventory/time";
 import { formatPaise } from "@/lib/money";
-import { moveWebOrder, nextStep, payWebOrder, type WebOrder, type WebStatus } from "@/lib/online/orders";
+import { payAccounts } from "@/lib/payments";
+import { nextStep, type WebOrder, type WebStatus } from "@/lib/online/orders";
 
 const { webOrders: text } = appText;
 const TONE = { new: "alert", accepted: "active", packed: "active", ready: "wait", completed: "quiet", rejected: "quiet", cancelled: "quiet" } as const;
@@ -36,17 +38,15 @@ export function Ago({ at }: { at: string }) {
 
 /** Asks whether the money came. With `complete`, the order is also finished. */
 function MoneyDialog({ order, complete, onClose }: { order: WebOrder; complete: boolean; onClose: () => void }) {
-  const { state, keep, actor } = useStore();
+  const { state, keep } = useStore();
   const [payment, setPayment] = useState<Payment>(order.payment);
   const [problem, setProblem] = useState<string | null>(null);
 
-  function save() {
-    const paid = order.paid ? ({ ok: true, state, id: order.id } as const) : payWebOrder(state, order.id, payment);
-    const outcome = paid.ok && complete ? moveWebOrder(paid.state, order.id, "completed", actor()) : paid;
-    const failed = keep(outcome, complete ? `${order.number} ${text.moved.completed}` : text.moneySaved);
-    const missing = !outcome.ok && outcome.variantId ? order.lines.find((line) => line.variantId === outcome.variantId) : null;
-    setProblem(failed && missing ? `${missing.name}: ${failed}` : failed);
-    if (!failed) onClose();
+  async function save() {
+    const saved = await keep("takeOrderMoney", { orderId: order.id, payment: order.paid ? null : payment, complete }, complete ? `${order.number} ${text.moved.completed}` : text.moneySaved);
+    if (saved.ok) return onClose();
+    const missing = order.lines.find((line) => line.variantId === saved.variantId);
+    setProblem(missing ? `${missing.name}: ${saved.message}` : saved.message);
   }
   return (
     <Dialog title={complete ? text.completeTitle : text.gotMoneyTitle} onClose={onClose}>
@@ -67,6 +67,11 @@ function MoneyDialog({ order, complete, onClose }: { order: WebOrder; complete: 
               ))}
             </div>
           </fieldset>
+          {payment === "upi" && (
+            <div className="mt-5">
+              <PayQr accounts={payAccounts(state.pay, order.shopId)} paise={order.total} note={order.number} />
+            </div>
+          )}
         </>
       )}
       <div className="mt-6 grid gap-4">
@@ -86,13 +91,13 @@ function MoneyDialog({ order, complete, onClose }: { order: WebOrder; complete: 
 
 /** The one next step as the main button, the same in the list and on the order. `full` adds the less common ones. */
 export function OrderActions({ order, full = false }: { order: WebOrder; full?: boolean }) {
-  const { state, keep, say, actor } = useStore();
+  const { keep, keepOrSay } = useStore();
   const [asking, setAsking] = useState<"complete" | "money" | "rejected" | "cancelled" | null>(null);
   const next = nextStep(order.status);
   if (!next) return null;
   const close = () => setAsking(null);
   const words = text.next[order.status as keyof typeof text.next];
-  const move = (to: WebStatus, reason = "") => keep(moveWebOrder(state, order.id, to, actor(), reason), `${order.number} ${text.moved[to as keyof typeof text.moved]}`);
+  const moved = (to: keyof typeof text.moved) => `${order.number} ${text.moved[to]}`;
   const isNew = order.status === "new";
   const ends = isNew ? "rejected" : "cancelled";
 
@@ -102,8 +107,7 @@ export function OrderActions({ order, full = false }: { order: WebOrder; full?: 
         <Button
           onClick={() => {
             if (next === "completed") return setAsking("complete");
-            const failed = move(next);
-            if (failed) say(failed);
+            if (next === "accepted" || next === "packed" || next === "ready") void keepOrSay("moveWebOrder", { orderId: order.id, to: next, reason: "" }, moved(next));
           }}
           className="h-13 flex-1 px-6 text-base sm:flex-none"
         >
@@ -129,7 +133,7 @@ export function OrderActions({ order, full = false }: { order: WebOrder; full?: 
           lead={asking === "rejected" ? text.rejectText : [text.cancelText, order.paid && text.cancelPaid].filter(Boolean).join(" ")}
           action={asking === "rejected" ? text.reject : text.cancel}
           reasons={asking === "rejected" ? text.rejectReasons : text.cancelReasons}
-          onConfirm={(reason) => move(asking, reason)}
+          onConfirm={(reason) => keep("moveWebOrder", { orderId: order.id, to: asking, reason }, moved(asking))}
           onClose={close}
         />
       )}

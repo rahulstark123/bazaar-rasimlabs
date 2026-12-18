@@ -1,108 +1,50 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowLeft, Check, X } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
-import { useStore } from "@/components/app/store";
+import type { z } from "zod";
 import { ProductPicture } from "@/components/app/parts";
+import { Receipt } from "@/components/shop/order-screen";
 import { Quantity } from "@/components/shop/quantity";
 import { useShop } from "@/components/shop/shop-frame";
 import { Button } from "@/components/ui/button";
 import { Field, FormError } from "@/components/ui/field";
 import { appText, shopText as text } from "@/data/content";
-import { isOpenWebOrder, placeWebOrder, type WebOrder } from "@/lib/online/orders";
+import type { PublicOrder } from "@/lib/online/page";
 import { checkoutSchema } from "@/lib/online/schema";
-import { cartTotals, type CartLine } from "@/lib/online/shop";
-import { allowsDecimals, formatQuantity } from "@/lib/inventory/quantity";
+import { cartTotals } from "@/lib/online/shop";
+import type { OrderReply } from "@/lib/server/shop-page";
+import { shopPath } from "@/lib/slug";
 import { formatPaise } from "@/lib/money";
 
-type Placed = { id: string | null; lines: CartLine[]; way: "pickup" | "delivery"; fee: number; total: number };
-
-/** What the shop has done with the order. It changes by itself while the page is open. */
-function Progress({ order }: { order: WebOrder }) {
-  const status = order.status === "ready" ? text.statuses.ready[order.way] : text.statuses[order.status];
-  return (
-    <div className="mt-6 rounded-2xl border border-border bg-card p-5">
-      <p className="text-sm text-muted-foreground">
-        {text.number} <strong className="font-semibold text-foreground">{order.number}</strong>
-      </p>
-      <p role="status" className="mt-1 text-balance text-xl font-semibold text-brand">
-        {status}
-      </p>
-      {order.reason && <p className="mt-1">{order.reason}</p>}
-      {isOpenWebOrder(order) && <p className="mt-2 text-sm text-muted-foreground">{text.keepOpen}</p>}
-    </div>
-  );
-}
-
+const SEND_MS = 30_000;
 const card =
   "flex min-h-14 cursor-pointer items-center gap-4 rounded-xl border border-foreground/45 bg-card px-4 py-3 font-medium has-checked:border-brand has-checked:ring-1 has-checked:ring-brand has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-ring";
 
-function Done({ placed, home }: { placed: Placed; home: string }) {
-  const { state } = useStore();
-  const order = state.webOrders.find((item) => item.id === placed.id);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-    window.scrollTo({ top: 0, behavior: "instant" });
-  }, []);
-  return (
-    <div className="mx-auto max-w-md text-center">
-      <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-brand text-brand-foreground">
-        <Check className="size-8" aria-hidden="true" />
-      </span>
-      <h1 ref={heading} tabIndex={-1} className="mt-5 text-balance font-display text-5xl leading-none outline-none">
-        {text.done}
-      </h1>
-      <p className="mt-5 rounded-2xl bg-sand-200 p-4 text-pretty font-medium text-cobalt-950">{order ? text.doneTest : text.donePreview}</p>
-      {order && <Progress order={order} />}
-      <ul className="mt-7 divide-y divide-border border-y border-border text-left tabular-nums">
-        {placed.lines.map((line) => (
-          <li key={line.variantId} className="flex justify-between gap-4 py-3">
-            <span>
-              {line.name} <span className="text-muted-foreground">× {formatQuantity(line.quantity)}{allowsDecimals(line.product.unit) && ` ${appText.units[line.product.unit]}`}</span>
-            </span>
-            <span className="font-medium">{formatPaise(line.total)}</span>
-          </li>
-        ))}
-        {placed.way === "delivery" && (
-          <li className="flex justify-between gap-4 py-3">
-            <span className="text-muted-foreground">{text.delivery}</span>
-            <span className="font-medium">{placed.fee ? formatPaise(placed.fee) : text.free}</span>
-          </li>
-        )}
-      </ul>
-      <p className="flex items-baseline justify-between py-4">
-        <span className="font-medium">{text.total}</span>
-        <span className="font-display text-4xl tabular-nums">{formatPaise(placed.total)}</span>
-      </p>
-      <Button asChild className="mt-3 h-13 w-full text-base">
-        <Link href={home}>{text.again}</Link>
-      </Button>
-    </div>
-  );
-}
-
 /** The cart and the customer's details on one page. */
 export function CartScreen() {
-  const { shop, lines, remove, clear, preview } = useShop();
-  const { state, keep } = useStore();
+  const router = useRouter();
+  const { shop, payments, lines, remove, clear, markTooMany, preview } = useShop();
   const [problem, setProblem] = useState<string | null>(null);
   const { online } = shop;
-  const home = `/${online.slug}`;
-  const [placed, setPlaced] = useState<Placed | null>(null);
+  const home = shopPath(online);
+  const [placed, setPlaced] = useState<PublicOrder | null>(null);
+  /** An order that got no answer. Sent again, it is still one order. */
+  const unanswered = useRef<{ text: string; key: string } | null>(null);
   const ways = (["pickup", "delivery"] as const).filter((way) => online[way]);
   const { register, control, handleSubmit, formState } = useForm({
     resolver: zodResolver(checkoutSchema),
-    defaultValues: { way: ways[0] as "pickup" | "delivery", name: "", phone: "", address: "", note: "", payment: "cash" as const as "cash" | "upi" },
+    defaultValues: { way: ways[0] as "pickup" | "delivery", name: "", phone: "", address: "", note: "", payment: payments[0] as "cash" | "upi" },
   });
   const chosen = useWatch({ control, name: "way" });
   const way = online[chosen] ? chosen : ways[0];
   const problems = formState.errors;
 
-  if (placed) return <Done placed={placed} home={home} />;
+  if (placed) return <Receipt order={placed} />;
   if (lines.length === 0) {
     return (
       <div className="py-12 text-center">
@@ -119,20 +61,38 @@ export function CartScreen() {
   const short = lines.some((line) => line.short);
   const toFree = way === "delivery" && fee > 0 && online.freeFrom !== null ? online.freeFrom - goods : 0;
 
-  // TODO: send the order to the server, which runs the same checks and keeps the goods aside.
-  const submit = handleSubmit((customer) => {
-    let id: string | null = null;
-    if (!preview) {
-      const cart = Object.fromEntries(lines.map((line) => [line.variantId, line.quantity]));
-      const outcome = placeWebOrder(state, { ...customer, shopId: shop.id, cart }, new Date().toISOString());
-      const failed = keep(outcome, text.done);
-      setProblem(failed);
-      if (!outcome.ok) return;
-      ({ id } = outcome);
+  async function send(customer: z.output<typeof checkoutSchema>) {
+    if (preview) {
+      const order = { number: "", status: "new" as const, reason: "", way, payment: customer.payment, paid: false, fee, total, open: true, upi: null };
+      setPlaced({ ...order, lines: lines.map((line) => ({ name: line.name, quantity: line.quantity, total: line.total, unit: line.product.unit })) });
+      return clear();
     }
-    setPlaced({ id, lines, way, fee, total });
-    clear();
-  });
+    setProblem(null);
+    const order = { ...customer, way, cart: Object.fromEntries(lines.map((line) => [line.variantId, line.quantity])) };
+    const typed = JSON.stringify(order);
+    const key = unanswered.current?.text === typed ? unanswered.current.key : crypto.randomUUID();
+    unanswered.current = { text: typed, key };
+    let reply: OrderReply;
+    try {
+      const response = await fetch(`/api/shop/${online.code}/orders`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, ...order }), signal: AbortSignal.timeout(SEND_MS) });
+      if (response.status === 429) return setProblem(text.errors.busy);
+      if (response.status !== 200 && response.status !== 409) return setProblem(text.errors.failed);
+      reply = (await response.json()) as OrderReply;
+    } catch {
+      return setProblem(text.errors.offline);
+    }
+    unanswered.current = null;
+    if (reply.ok) {
+      router.push(`${home}/order/${reply.token}`);
+      return clear();
+    }
+    const { error, variantId } = reply;
+    const asked = lines.find((line) => line.variantId === variantId);
+    markTooMany(error === "notEnough" && asked ? { variantId: asked.variantId, quantity: asked.quantity } : null);
+    setProblem(error === "notEnough" && asked ? `${asked.name}: ${text.isShort}` : appText.errors[error]);
+    // The page was old: prices, goods or the shop's rules have changed.
+    router.refresh();
+  }
 
   return (
     <>
@@ -141,7 +101,7 @@ export function CartScreen() {
         {text.back}
       </Link>
       <h1 className="mt-3 font-display text-5xl leading-none tracking-[-0.02em] sm:text-6xl">{text.cart}</h1>
-      <form noValidate onSubmit={submit} className="mt-7 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <form noValidate onSubmit={(event) => handleSubmit(send)(event)} className="mt-7 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid min-w-0 gap-10">
           <ul className="divide-y divide-border border-y border-border">
             {lines.map((line) => (
@@ -201,7 +161,7 @@ export function CartScreen() {
               <fieldset>
                 <legend className="font-display text-2xl">{text.pay}</legend>
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  {(["cash", "upi"] as const).map((value) => (
+                  {payments.map((value) => (
                     <label key={value} className={card}>
                       <input type="radio" value={value} className="size-5 shrink-0 accent-brand" {...register("payment")} />
                       {text.payment[value][way]}
@@ -249,8 +209,8 @@ export function CartScreen() {
               <FormError message={problem} />
             </div>
           )}
-          <Button type="submit" disabled={online.paused || missing > 0 || short} className="mt-5 h-14 w-full text-base">
-            {text.place}
+          <Button type="submit" disabled={online.paused || missing > 0 || short || formState.isSubmitting} className="mt-5 h-14 w-full text-base">
+            {formState.isSubmitting ? text.placing : text.place}
           </Button>
         </section>
       </form>

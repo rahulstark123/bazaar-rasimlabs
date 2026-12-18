@@ -13,7 +13,7 @@ import { ChoicePill, Dialog, DialogCancel, Field, FormError, SelectField } from 
 import { appText } from "@/data/content";
 import { isGstin, stateName } from "@/lib/gstin";
 import { TERM_DAYS, vendorSchema } from "@/lib/inventory/purchase-schema";
-import { saveVendor, type Vendor } from "@/lib/inventory/purchases";
+import { type Vendor } from "@/lib/inventory/purchases";
 import { paiseToInput } from "@/lib/money";
 
 const { form: text } = appText.vendors;
@@ -46,13 +46,11 @@ export function VendorForm({ vendor, onClose, onSaved }: { vendor?: Vendor; onCl
   const gstin = useWatch({ control, name: "gstin" }).trim().toUpperCase();
   const problems = formState.errors;
 
-  const submit = handleSubmit((values) => {
-    const outcome = saveVendor(store.state, values, vendor?.id);
-    const problem = store.keep(outcome, `${values.name} ${text.saved}`);
-    setError(problem);
-    if (!outcome.ok) return;
+  const submit = handleSubmit(async (values) => {
+    const saved = await store.keep("saveVendor", { vendorId: vendor?.id, vendor: values }, `${values.name} ${text.saved}`);
+    if (!saved.ok) return setError(saved.message);
     onClose();
-    onSaved?.(outcome.id);
+    onSaved?.(saved.id);
   });
 
   return (

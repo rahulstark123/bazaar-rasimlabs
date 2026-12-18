@@ -22,7 +22,7 @@ const { tell } = text;
 
 export function WebOrderDetail() {
   const { id } = useParams<{ id: string }>();
-  const { state, index } = useStore();
+  const { state, index, business } = useStore();
   const [printing, setPrinting] = useState(false);
   const order = state.webOrders.find((item) => item.id === id);
   const shop = state.shops.find((item) => item.id === order?.shopId);
@@ -38,7 +38,7 @@ export function WebOrderDetail() {
   const open = isOpenWebOrder(order);
   const news = order.status === "ready" ? tell.ready[order.way] : tell[order.status];
   // Only the order number goes into the link. The customer's name and address stay here.
-  const message = [`${tell.hello}, ${tell.order} ${order.number} ${tell.from} ${appText.business} ${news}${order.reason && ` ${order.reason}`}`, open && `${tell.total}: ${formatPaise(order.total)}`].filter(Boolean).join("\n");
+  const message = [`${tell.hello}, ${tell.order} ${order.number} ${tell.from} ${business} ${news}${order.reason && ` ${order.reason}`}`, open && `${tell.total}: ${formatPaise(order.total)}`].filter(Boolean).join("\n");
 
   return (
     <>

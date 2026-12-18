@@ -2,29 +2,29 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useParams, usePathname } from "next/navigation";
+import { useSelectedLayoutSegment } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Clock, MapPin, MessageCircle, Phone } from "lucide-react";
-import { StoreProvider, useStore } from "@/components/app/store";
 import { Awning } from "@/components/awning";
 import { Button } from "@/components/ui/button";
-import { appText, shopText as text } from "@/data/content";
-import type { Shop } from "@/lib/inventory/model";
+import { shopText as text } from "@/data/content";
 import { PREVIEW_LOOK, PREVIEW_READY, lookStyle, type Look } from "@/lib/online/look";
-import { cartTotals, catalogue, readCart, stepCart, type Cart, type CartLine, type PublicProduct } from "@/lib/online/shop";
+import { readPublicCart, stepPublicCart, type PublicLine, type PublicShop, type TooMany } from "@/lib/online/page";
+import { cartTotals, type Cart } from "@/lib/online/shop";
+import { shopPath } from "@/lib/slug";
 import { PARENT, SITE } from "@/lib/site";
 import { cn, newTab } from "@/lib/utils";
 import { whatsappLink } from "@/lib/whatsapp";
 
-type ShopPage = {
-  shop: Shop;
-  products: PublicProduct[];
-  lines: CartLine[];
+type ShopPage = Omit<PublicShop, "closed"> & {
+  lines: PublicLine[];
   /** Money for the goods in the cart. */
   goods: number;
   step: (variantId: string, direction: 1 | -1) => void;
   remove: (variantId: string) => void;
   clear: () => void;
+  /** Remembers what the shop does not have enough of, so the customer sees which line to change. */
+  markTooMany: (tooMany: TooMany) => void;
   /** Shown inside the design screen, where nothing is ordered. */
   preview: boolean;
 };
@@ -45,9 +45,10 @@ function loadCart(key: string): Cart {
   }
 }
 
-function Message({ title, children }: { title: string; children: ReactNode }) {
+/** The whole page when there is no shop to show. */
+export function ShopMessage({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <main id="main" className="grid min-h-dvh content-center justify-items-center px-6 text-center">
+    <main id="main" className="paper grid bg-background text-foreground min-h-dvh content-center justify-items-center px-6 text-center">
       <div className="w-64" aria-hidden="true">
         <div className="mx-auto h-9 w-40 rounded-t-xl bg-cobalt-950" />
         <Awning size="short" />
@@ -68,15 +69,15 @@ const Logo = ({ src, className }: { src: string; className: string }) => (
 );
 
 /** Full on the shop page. On the cart only the name stays, so the goods are in view at once. */
-function SignBoard({ shop }: { shop: Shop }) {
+function SignBoard({ business, shop }: Pick<PublicShop, "business" | "shop">) {
   const { look } = shop.online;
-  const small = usePathname() !== `/${shop.online.slug}`;
+  const small = useSelectedLayoutSegment() !== null;
   if (small) {
     return (
       <header className="relative z-30 bg-cobalt-950 text-sand-200">
         <p className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-4 font-display text-2xl leading-tight sm:px-8">
           {look.logo && <Logo src={look.logo} className="size-9 rounded-lg" />}
-          <Link href={`/${shop.online.slug}`}>{appText.business}</Link>
+          <Link href={shopPath(shop.online)}>{business}</Link>
         </p>
         {look.awning && <Awning size="trim" className="absolute inset-x-0 top-full" />}
       </header>
@@ -97,7 +98,7 @@ function SignBoard({ shop }: { shop: Shop }) {
         <div className={cn("min-w-0", look.cover && "sm:w-[55%]")}>
           {look.logo && <Logo src={look.logo} className="mb-4 size-18 rounded-2xl sm:size-22" />}
           <p className="wrap-anywhere font-display text-[2.5rem] leading-none tracking-[-0.02em] text-sand-200 sm:text-6xl">
-            <Link href={`/${shop.online.slug}`}>{appText.business}</Link>
+            <Link href={shopPath(shop.online)}>{business}</Link>
           </p>
           {tagline && <p className="mt-3 text-lg text-white/90">{tagline}</p>}
           <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-white/80">
@@ -149,25 +150,13 @@ function usePreviewLook(): Look | null {
   return look;
 }
 
-function ShopGate({ children }: { children: ReactNode }) {
-  const preview = usePreviewLook();
-  const { shop: slug } = useParams<{ shop: string }>();
-  const { state } = useStore();
-  const shop = state.shops.find((item) => item.online.slug === slug);
-  if (!shop) return <Message title={text.missing}>{text.missingText}</Message>;
-  if (!shop.online.live && !preview) return <Message title={text.closed}>{text.closedText}</Message>;
-  return (
-    <ShopRoom key={`${shop.id}${preview ? "/preview" : ""}`} shop={preview ? { ...shop, online: { ...shop.online, look: preview } } : shop} keepCart={!preview}>
-      {children}
-    </ShopRoom>
-  );
-}
-
 /** Holds the cart of one shop. Only goods and quantities are kept in the browser, never who the customer is. */
-function ShopRoom({ shop, keepCart, children }: { shop: Shop; keepCart: boolean; children: ReactNode }) {
-  const { state, free } = useStore();
-  const key = `bazaar-cart-${shop.id}`;
+function ShopRoom({ page: given, inBrowser, preview, children }: { page: PublicShop; inBrowser: boolean; preview: boolean; children: ReactNode }) {
+  const { business, shop, products, payments } = given;
+  const key = `bazaar-cart-${shop.online.code}`;
+  const keepCart = inBrowser && !preview;
   const [cart, setCart] = useState(() => (keepCart ? loadCart(key) : {}));
+  const [tooMany, setTooMany] = useState<TooMany>(null);
   useEffect(() => {
     if (!keepCart) return;
     try {
@@ -176,28 +165,28 @@ function ShopRoom({ shop, keepCart, children }: { shop: Shop; keepCart: boolean;
       // The cart still works, it is only lost on refresh.
     }
   }, [key, cart, keepCart]);
-  useEffect(() => {
-    document.title = `${appText.business}, ${shop.name}`;
-  });
 
   const page = useMemo<ShopPage>(() => {
-    const lines = readCart(state, free, shop, cart);
+    const lines = readPublicCart(products, cart, tooMany);
     return {
+      business,
       shop,
-      products: catalogue(state, free, shop),
+      products,
+      payments,
       lines,
       goods: cartTotals(lines, shop.online, "pickup").goods,
-      step: (variantId, direction) => setCart((current) => stepCart(state, free, shop, current, variantId, direction)),
+      step: (variantId, direction) => setCart((current) => stepPublicCart(products, current, variantId, direction)),
       remove: (variantId) => setCart((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== variantId))),
       clear: () => setCart({}),
-      preview: !keepCart,
+      markTooMany: setTooMany,
+      preview,
     };
-  }, [state, free, shop, cart, keepCart]);
+  }, [business, shop, products, payments, cart, tooMany, preview]);
 
   return (
     <ShopContext value={page}>
       <div style={lookStyle(shop.online.look)}>
-      <SignBoard shop={shop} />
+      <SignBoard business={business} shop={shop} />
       <main id="main" className="mx-auto min-h-[60dvh] max-w-6xl px-4 pb-16 pt-12 sm:px-8 sm:pt-14">
         {shop.online.paused && (
           <p role="status" className="mb-6 rounded-2xl bg-sand-200 px-5 py-4 font-medium text-cobalt-950">
@@ -219,20 +208,17 @@ function ShopRoom({ shop, keepCart, children }: { shop: Shop; keepCart: boolean;
 
 const subscribe = () => () => {};
 
-/** A shop's public page. It opens in the browser only for now, because the sample business is kept there. */
-export function ShopFrame({ children }: { children: ReactNode }) {
+/** A shop's public page. The server sends the goods, and the cart is added in the browser. */
+export function ShopFrame({ page, children }: { page: PublicShop; children: ReactNode }) {
   const inBrowser = useSyncExternalStore(subscribe, () => true, () => false);
+  const look = usePreviewLook();
+  if (page.closed && !look) return <ShopMessage title={text.closed}>{text.closedText}</ShopMessage>;
+  const { shop } = page;
   return (
     <div className="paper min-h-dvh bg-background text-foreground">
-      {inBrowser ? (
-        <StoreProvider>
-          <ShopGate>{children}</ShopGate>
-        </StoreProvider>
-      ) : (
-        <div role="status" className="grid min-h-dvh place-items-center text-muted-foreground">
-          {text.loading}
-        </div>
-      )}
+      <ShopRoom key={look ? "preview" : inBrowser ? "browser" : "server"} inBrowser={inBrowser} preview={look !== null} page={look ? { ...page, shop: { ...shop, online: { ...shop.online, look } } } : page}>
+        {children}
+      </ShopRoom>
     </div>
   );
 }

@@ -2,17 +2,23 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
-import { ChartColumn, ChartLine, ChevronDown, ClipboardList, Ellipsis, ExternalLink, Globe, House, Package, ShoppingBag, ReceiptText, Store, Truck, Users, type LucideIcon } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ChartColumn, ChartLine, ChevronDown, ClipboardList, Ellipsis, ExternalLink, Globe, House, NotebookPen, Package, ShoppingBag, ReceiptText, Settings, Store, Truck, Users, type LucideIcon } from "lucide-react";
+import { AiMark } from "@/components/app/ai/ai-parts";
+import { LogOut } from "@/components/app/log-out";
+import { useOpenForm } from "@/components/app/open-form";
 import { OrderAlert } from "@/components/app/orders/order-alert";
 import { FormsProvider } from "@/components/app/forms";
 import { StoreProvider, useStore } from "@/components/app/store";
 import { Awning } from "@/components/awning";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/field";
 import { appText } from "@/data/content";
 import { ALL } from "@/lib/inventory/model";
+import { TimeZoneDialog } from "@/components/app/time-zone-dialog";
+import { ToolDialog, ToolList, ToolRail, type ToolKey } from "@/components/app/tools/tools";
+import { formatLongDate, formatTime, placeOf, timeZoneNow } from "@/lib/inventory/time";
+import type { Business } from "@/lib/server/business";
 import { cn } from "@/lib/utils";
 
 const { nav } = appText;
@@ -24,12 +30,14 @@ const SELL: NavItem = { href: "/dashboard/sale", label: nav.sell, Icon: ReceiptT
 const STOCK: NavItem = { href: "/dashboard/stock", label: nav.stock, Icon: ClipboardList };
 const MORE: NavItem[] = [
   STOCK,
+  { href: "/dashboard/customers", label: nav.customers, Icon: NotebookPen },
   { href: "/dashboard/analytics", label: nav.analytics, Icon: ChartLine },
   { href: "/dashboard/reports", label: nav.reports, Icon: ChartColumn },
   { href: "/dashboard/online", label: nav.online, Icon: Globe },
   { href: "/dashboard/vendors", label: nav.vendors, Icon: Truck },
   { href: "/dashboard/shops", label: nav.shops, Icon: Store },
   { href: "/dashboard/staff", label: nav.staff, Icon: Users },
+  { href: "/dashboard/settings", label: nav.settings, Icon: Settings },
 ];
 const ALL_ITEMS = [HOME, SELL, ORDERS, PRODUCTS, ...MORE];
 
@@ -74,15 +82,21 @@ function ShopSwitcher({ id }: { id: string }) {
 }
 
 function Sidebar({ pathname }: { pathname: string }) {
+  const { business } = useStore();
+  const openForm = useOpenForm();
   return (
     <div className="dark sticky top-0 hidden h-dvh flex-col bg-cobalt-950 text-white lg:flex print:hidden">
-      <p className="px-6 pb-5 pt-7 font-display text-2xl leading-tight text-sand-200">{appText.business}</p>
+      <p className="px-6 pb-4 pt-5 font-display text-2xl leading-tight text-sand-200">{business}</p>
       <Awning size="trim" />
-      <div className="px-4 pt-7">
+      <div className="px-4 pt-5">
         <ShopSwitcher id="shop-switcher-wide" />
+        <button type="button" aria-haspopup="dialog" onClick={() => openForm({ kind: "ask" })} className="mt-2.5 flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-full bg-sand-200 text-sm font-semibold text-cobalt-950 hover:bg-sand-200/90">
+          <AiMark className="size-4" />
+          {appText.ai.ask.open}
+        </button>
       </div>
-      <nav aria-label={nav.label} className="mt-5 flex-1 overflow-y-auto px-4">
-        <ul className="space-y-1">
+      <nav aria-label={nav.label} className="mt-3 flex-1 overflow-y-auto px-4">
+        <ul className="space-y-0.5 [@media(max-height:860px)]:space-y-0">
           {ALL_ITEMS.map(({ href, label, Icon }) => {
             const current = isCurrent(pathname, href);
             return (
@@ -90,7 +104,7 @@ function Sidebar({ pathname }: { pathname: string }) {
                 <Link
                   href={href}
                   aria-current={current ? "page" : undefined}
-                  className={cn("flex min-h-12 items-center gap-3.5 rounded-xl px-4", current ? "bg-white font-semibold text-cobalt-950" : "text-white/85 hover:bg-white/10 hover:text-white")}
+                  className={cn("flex min-h-10 items-center [@media(max-height:860px)]:min-h-8.5 gap-3.5 rounded-xl px-4", current ? "bg-white font-semibold text-cobalt-950" : "text-white/85 hover:bg-white/10 hover:text-white")}
                 >
                   <Icon className="size-5" aria-hidden="true" />
                   {label}
@@ -108,16 +122,22 @@ function Sidebar({ pathname }: { pathname: string }) {
         </Link>
         <ThemeToggle className="rounded-full border-transparent bg-transparent" />
       </div>
+      <LogOut className="mx-4 mb-4 text-white/85 hover:bg-white/10 hover:text-white" />
     </div>
   );
 }
 
 function TopBar() {
+  const { business } = useStore();
+  const openForm = useOpenForm();
   return (
     <header className="dark sticky top-0 z-30 bg-cobalt-950 text-white lg:hidden print:hidden">
-      <div className="grid grid-cols-[1fr_auto] items-center gap-3 px-4 py-2.5">
-        <p className="truncate font-display text-xl text-sand-200">{appText.business}</p>
-        <div className="w-38">
+      <div className="grid grid-cols-[1fr_auto_auto] items-center gap-2 px-4 py-2.5">
+        <p className="truncate font-display text-xl text-sand-200">{business}</p>
+        <button type="button" aria-haspopup="dialog" aria-label={appText.ai.ask.open} onClick={() => openForm({ kind: "ask" })} className="inline-flex size-11 cursor-pointer items-center justify-center rounded-full bg-sand-200 text-cobalt-950">
+          <AiMark className="size-5" />
+        </button>
+        <div className="w-34">
           <ShopSwitcher id="shop-switcher-phone" />
         </div>
       </div>
@@ -129,7 +149,7 @@ function TopBar() {
 const tabClass = (current: boolean) =>
   cn("flex min-h-16 w-full cursor-pointer flex-col items-center justify-center gap-1 text-xs", current ? "font-semibold text-brand" : "text-muted-foreground");
 
-function BottomBar({ pathname }: { pathname: string }) {
+function BottomBar({ pathname, onTool }: { pathname: string; onTool: (tool: ToolKey) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -172,14 +192,24 @@ function BottomBar({ pathname }: { pathname: string }) {
               </li>
             ))}
           </ul>
-          <ThemeToggle className="mt-4 rounded-full" />
+          <ToolList
+            onOpen={(tool) => {
+              setOpen(false);
+              onTool(tool);
+            }}
+          />
+          <div className="mt-4 flex items-center justify-between">
+            <ThemeToggle className="rounded-full" />
+            <LogOut />
+          </div>
         </Dialog>
       )}
     </>
   );
 }
 
-function Opening() {
+/** Shown while the login is checked and the business opens. */
+export function Opening() {
   return (
     <div role="status" className="grid min-h-dvh content-center justify-items-center gap-8 px-6">
       <div className="w-64 animate-pulse motion-reduce:animate-none">
@@ -193,63 +223,78 @@ function Opening() {
 
 const subscribe = () => () => {};
 
-/** Says where the data lives, and lets the owner go back to the sample. */
-function SampleNote() {
-  const { restart } = useStore();
-  const [asking, setAsking] = useState(false);
+const MINUTE = 60_000;
+
+/** Today's day, date and time in India. It changes exactly when the minute does. */
+function Clock() {
+  const [picking, setPicking] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setTimeout(() => setNow(Date.now()), MINUTE - (Date.now() % MINUTE));
+    // A phone stops timers while the screen is off, so look again when the owner comes back.
+    const wake = () => setNow(Date.now());
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, [now]);
+  const at = new Date(now).toISOString();
   return (
-    <div className="flex flex-wrap items-center justify-center gap-x-3 bg-sand-200 px-4 pt-4 text-sm text-cobalt-950 lg:pt-0 print:hidden">
-      <p>{appText.preview}</p>
-      <button type="button" onClick={() => setAsking(true)} className="min-h-11 cursor-pointer font-medium underline underline-offset-4">
-        {appText.restart}
+    <>
+      <button
+        type="button"
+        onClick={() => setPicking(true)}
+        aria-label={`${formatLongDate(at)}, ${formatTime(at)}, ${placeOf(timeZoneNow())}. ${appText.timeZone.change}`}
+        className="-mx-3 -my-1.5 flex min-h-11 cursor-pointer flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 rounded-full px-3 py-1.5 font-medium tabular-nums hover:bg-cobalt-950/[0.07] focus-visible:outline-2 focus-visible:outline-cobalt-950"
+      >
+        <time dateTime={at}>{formatLongDate(at)}</time>
+        <span aria-hidden="true" className="h-4 border-l border-cobalt-950/35" />
+        <span className="font-semibold">{formatTime(at)}</span>
+        <span className="flex items-center gap-1 text-cobalt-950/75">
+          <Globe className="size-3.5" aria-hidden="true" />
+          {placeOf(timeZoneNow())}
+          <ChevronDown className="size-3.5" aria-hidden="true" />
+        </span>
       </button>
-      {asking && (
-        <Dialog title={appText.restartTitle} onClose={() => setAsking(false)}>
-          <p className="mt-3 text-base text-muted-foreground">{appText.restartText}</p>
-          <div className="mt-6 flex gap-3">
-            <Button
-              className="h-13 flex-1 text-base"
-              onClick={() => {
-                restart();
-                setAsking(false);
-              }}
-            >
-              {appText.restart}
-            </Button>
-            <Button variant="outline" className="h-13 flex-1 text-base" onClick={() => setAsking(false)}>
-              {appText.cancel}
-            </Button>
-          </div>
-        </Dialog>
-      )}
-    </div>
+      {picking && <TimeZoneDialog onClose={() => setPicking(false)} />}
+    </>
   );
 }
 
+const TopStrip = () => (
+  <div className="flex justify-center bg-sand-200 px-4 py-3 text-sm text-cobalt-950 sm:justify-start sm:px-8 print:hidden">
+    <Clock />
+  </div>
+);
+
 function Frame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const [tool, setTool] = useState<ToolKey | null>(null);
   return (
-    <div className="lg:grid lg:grid-cols-[17rem_minmax(0,1fr)] print:block">
+    <div className="lg:grid lg:grid-cols-[17rem_minmax(0,1fr)_6rem] print:block">
       <Sidebar pathname={pathname} />
       <TopBar />
       <div className="min-w-0">
-        <SampleNote />
+        <TopStrip />
         <main id="main" className="mx-auto max-w-5xl px-4 pb-36 pt-7 sm:px-8 lg:pb-20 lg:pt-12 print:p-0">
           {children}
         </main>
       </div>
-      <BottomBar pathname={pathname} />
+      <ToolRail onOpen={setTool} />
+      <BottomBar pathname={pathname} onTool={setTool} />
+      {tool && <ToolDialog tool={tool} onClose={() => setTool(null)} />}
       <OrderAlert />
     </div>
   );
 }
 
-/** The owner app around every screen. It opens in the browser only: the sample business is made there. */
-export function AppFrame({ children }: { children: ReactNode }) {
+/** The owner app around every screen. It is drawn in the browser only, because times and the chosen shop are known there. */
+export function AppFrame({ business, children }: { business: Business; children: ReactNode }) {
   const inBrowser = useSyncExternalStore(subscribe, () => true, () => false);
   if (!inBrowser) return <Opening />;
   return (
-    <StoreProvider>
+    <StoreProvider first={business}>
       <FormsProvider>
         <Frame>{children}</Frame>
       </FormsProvider>

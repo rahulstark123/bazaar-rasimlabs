@@ -1,12 +1,12 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { AlertCircle, ChevronDown, X } from "lucide-react";
+import { AlertCircle, ChevronDown, Eye, EyeOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { appText } from "@/data/content";
 import { cn } from "@/lib/utils";
 
-const control =
+export const control =
   "h-13 w-full min-w-0 rounded-xl border border-foreground/45 bg-card px-4 text-base placeholder:text-muted-foreground aria-invalid:border-red-700 dark:aria-invalid:border-red-300";
 
 export function FieldError({ id, message }: { id: string; message?: string }) {
@@ -33,9 +33,9 @@ export function FormError({ message }: { message: string | null }) {
   );
 }
 
-type Shared = { id: string; label: string; hint?: ReactNode; error?: string; optional?: boolean };
+export type Shared = { id: string; label: string; hint?: ReactNode; error?: string; optional?: boolean };
 
-function Wrapper({ id, label, hint, error, optional, children }: Shared & { children: ReactNode }) {
+export function Wrapper({ id, label, hint, error, optional, children }: Shared & { children: ReactNode }) {
   return (
     <div className="min-w-0">
       <label htmlFor={id} className="font-medium">
@@ -53,7 +53,7 @@ function Wrapper({ id, label, hint, error, optional, children }: Shared & { chil
   );
 }
 
-const describe = ({ id, hint, error, optional }: Shared) => ({
+export const describe = ({ id, hint, error, optional }: Shared) => ({
   id,
   "aria-required": !optional,
   "aria-invalid": Boolean(error),
@@ -70,6 +70,49 @@ export function Field({ id, label, hint, error, optional, prefix, className, ...
         </span>
       )}
       <input {...describe(shared)} className={cn(control, prefix && (prefix.length > 1 ? "pl-14" : "pl-9"), className)} {...props} />
+    </Wrapper>
+  );
+}
+
+type Dial = { code: string; name: string; dial: string };
+
+/** A phone number with the country chosen in front of it. `country` is the chosen one, `select` goes to the list. */
+export function PhoneField({ id, label, hint, error, countries, country, select, selectLabel, className, ...props }: Omit<ComponentProps<"input">, "type"> & Shared & { countries: Dial[]; country: string; select: ComponentProps<"select">; selectLabel: string }) {
+  const shared = { id, label, hint, error };
+  return (
+    <Wrapper {...shared}>
+      <div className="flex gap-2">
+        <span className="relative flex h-13 shrink-0 items-center gap-2 rounded-xl border border-foreground/45 bg-card px-3.5 tabular-nums has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-ring">
+          <span aria-hidden="true" className="font-medium">
+            {country} {countries.find((item) => item.code === country)?.dial}
+          </span>
+          <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
+          {/* The real list lies on top, so a phone opens its own picker. */}
+          <select aria-label={selectLabel} {...select} className="absolute inset-0 size-full cursor-pointer appearance-none bg-card text-base text-foreground opacity-0">
+            {countries.map(({ code, name, dial }) => (
+              <option key={code} value={code}>
+                {name} ({dial})
+              </option>
+            ))}
+          </select>
+        </span>
+        <input {...describe(shared)} type="tel" className={cn(control, "tabular-nums", className)} {...props} />
+      </div>
+    </Wrapper>
+  );
+}
+
+/** A password with a button to see what was typed. It is hidden again each time the form opens. */
+export function PasswordField({ id, label, hint, error, className, ...props }: Omit<ComponentProps<"input">, "type"> & Shared) {
+  const [shown, setShown] = useState(false);
+  const shared = { id, label, hint, error };
+  const Icon = shown ? EyeOff : Eye;
+  return (
+    <Wrapper {...shared}>
+      <input {...describe(shared)} type={shown ? "text" : "password"} autoCapitalize="none" spellCheck={false} className={cn(control, "pr-14", className)} {...props} />
+      <button type="button" aria-label={`${shown ? appText.hidePassword : appText.showPassword}: ${label}`} onClick={() => setShown(!shown)} className="absolute inset-y-0 right-1 my-auto flex size-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground">
+        <Icon className="size-5" aria-hidden="true" />
+      </button>
     </Wrapper>
   );
 }
@@ -113,10 +156,10 @@ export function ChoicePill({ children, className, ...props }: ComponentProps<"in
 const CloseContext = createContext<() => void>(() => {});
 
 /** Closes the dialog it is in, asking first when something would be lost. */
-export function DialogCancel({ className }: { className?: string }) {
+export function DialogCancel({ className, children = appText.cancel }: { className?: string; children?: React.ReactNode }) {
   return (
     <Button type="button" variant="outline" onClick={useContext(CloseContext)} className={cn("h-13 px-7 text-base", className)}>
-      {appText.cancel}
+      {children}
     </Button>
   );
 }

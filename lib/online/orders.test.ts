@@ -28,7 +28,7 @@ describe("placing an order", () => {
   it("never promises the same goods twice, online or at the counter", () => {
     const next = must(place(base));
     expect(place(next)).toMatchObject({ error: "notEnough" });
-    expect(sell(next, { shopId: main.id, payment: "cash", lines: [{ variantId: bulb.id, quantity: 2 * ONE }] }, actor)).toMatchObject({ error: "notEnough" });
+    expect(sell(next, { shopId: main.id, paid: "cash", lines: [{ variantId: bulb.id, quantity: 2 * ONE }] }, actor)).toMatchObject({ error: "notEnough" });
   });
   it("checks pause, ways, quantity and the smallest delivery", () => {
     expect(place(must(saveOnline(base, main.id, { paused: true })))).toMatchObject({ error: "shopPaused" });
@@ -61,7 +61,7 @@ describe("moving an order", () => {
     const done = must(move(must(payWebOrder(accepted, id, "upi")), "completed"));
     expect(onShelf(done)).toBe(onShelf(base) - 2 * ONE);
     expect(free(done)).toBe(onShelf(done));
-    expect(done.sales[0]).toMatchObject({ payment: "upi", total: 19_800 });
+    expect(done.sales[0]).toMatchObject({ paid: { cash: 0, upi: 19800 }, total: 19_800 });
     expect(move(done, "completed")).toMatchObject({ error: "orderMoved" });
   });
   it("does not complete when goods were damaged meanwhile", () => {

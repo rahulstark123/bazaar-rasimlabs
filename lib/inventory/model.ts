@@ -1,10 +1,13 @@
+import type { Customer, CustomerPayment } from "@/lib/inventory/customers";
 import type { Good } from "@/components/goods";
 import { lineTotal, type Unit } from "@/lib/inventory/quantity";
 import type { Bill, Order, Vendor, VendorPayment } from "@/lib/inventory/purchases";
 import type { Transfer } from "@/lib/inventory/transfers";
+import type { PlanId } from "@/lib/plans";
+import { newPaySettings, type PaySettings } from "@/lib/payments";
 import { isOpenWebOrder, type WebOrder } from "@/lib/online/orders";
-import { freeSlug, newOnlineShop, type OnlineShop } from "@/lib/online/shop";
-import { dayKey, daysUntil } from "@/lib/inventory/time";
+import { newOnlineShop, type OnlineShop } from "@/lib/online/shop";
+import { DEFAULT_ZONE, dayKey, daysUntil } from "@/lib/inventory/time";
 
 /**
  * The rules of stock. Stock is a ledger: it is never stored as a number, only as the sum of its entries.
@@ -47,15 +50,41 @@ export type Product = {
 };
 export const STOCK_KINDS = ["in", "out", "damage", "return", "count"] as const;
 export type StockKind = (typeof STOCK_KINDS)[number];
-export type EntryKind = StockKind | "opening" | "sale" | "onlineSale" | "purchase" | "vendorReturn" | "billCancelled" | "transferOut" | "transferIn" | "transferBack";
+export type EntryKind = StockKind | "opening" | "sale" | "onlineSale" | "purchase" | "vendorReturn" | "billCancelled" | "saleCancelled" | "transferOut" | "transferIn" | "transferBack";
 export type Entry = { id: string; at: string; shopId: string; variantId: string; kind: EntryKind; change: number; reason: string; by: string };
 export type Payment = "cash" | "upi";
 export type SaleLine = { variantId: string; name: string; quantity: number; price: number; total: number };
-/** The cost price is kept as it was on that day, so old profit does not change when the cost does. */
-export type SoldLine = SaleLine & { cost: number | null };
-/** `total` includes `fee`, the delivery charge. `orderId` is set when it came from the online shop. */
-export type Sale = { id: string; at: string; shopId: string; by: string; payment: Payment; lines: SoldLine[]; fee: number; total: number; orderId: string | null };
-export type Shop = { id: string; name: string; city: string; online: OnlineShop };
+/** The cost price is kept as it was on that day, so old profit does not change when the cost does. `off` is this line's part of the bill's discount. */
+export type SoldLine = SaleLine & { cost: number | null; off: number };
+export type Paid = Record<Payment, number>;
+/**
+ * `total` is what the customer has to give: goods less `discount`, with `fee`, the delivery charge.
+ * What is not in `paid` is on credit and owed by `customerId`. `orderId` is set when it came from the online shop.
+ * A return has `returnOf` and minus signs everywhere, see lib/inventory/sales.ts.
+ */
+export type Sale = {
+  id: string;
+  number: string;
+  at: string;
+  shopId: string;
+  by: string;
+  lines: SoldLine[];
+  discount: number;
+  fee: number;
+  total: number;
+  paid: Paid;
+  customerId: string | null;
+  orderId: string | null;
+  returnOf: string | null;
+  cancelled: { at: string; by: string; reason: string } | null;
+  reason: string;
+};
+/** What a line brought in after the discount. */
+export const lineNet = (line: SoldLine) => line.total - line.off;
+export const creditOf = (sale: Pick<Sale, "total" | "paid">) => sale.total - sale.paid.cash - sale.paid.upi;
+/** A bill that counts: not a return, and not cancelled. */
+export const isBill = (sale: Sale) => !sale.returnOf && !sale.cancelled;
+export type Shop = { id: string; name: string; city: string; /** Such as Maharashtra. It decides the kind of GST on a vendor's bill. */ state: string; online: OnlineShop };
 export type Role = "owner" | "manager" | "staff";
 export type Member = { id: string; name: string; phone: string; role: Role; shopIds: string[]; seesCost: boolean };
 
@@ -73,15 +102,29 @@ export type State = {
   webOrders: WebOrder[];
   /** Goods sent from one shop to another. */
   transfers: Transfer[];
+  /** People who pay later, and what they paid. */
+  customers: Customer[];
+  customerPayments: CustomerPayment[];
+  /** How customers pay. `payments` are the ones made to vendors. */
+  pay: PaySettings;
+  /** What was paid for last. Use currentPlan() in lib/plans.ts, because a paid plan ends. */
+  plan: PlanId;
+  planStores: number;
+  planUntil: string | null;
+  /** Where times and days are shown, such as Asia/Kolkata. */
+  timeZone: string;
   nextId: number;
 };
 export type Scope = string;
 export const ALL: Scope = "all";
 export type Actor = { by: string; at: string };
-export type ErrorCode = "notEnough" | "badQuantity" | "unknown" | "emptySale" | "badAmount" | "billTwice" | "vendorTwice" | "alreadySold" | "noItems" | "slug" | "slugTaken" | "noWay" | "shopPaused" | "wayOff" | "belowMinimum" | "orderMoved" | "notPaid" | "sameShop" | "wholeOnly" | "moreThanSent" | "whereIsRest" | "transferMoved";
+export type ErrorCode = "notEnough" | "badQuantity" | "unknown" | "emptySale" | "badAmount" | "billTwice" | "vendorTwice" | "alreadySold" | "noItems" | "slug" | "noWay" | "shopPaused" | "wayOff" | "belowMinimum" | "orderMoved" | "notPaid" | "sameShop" | "wholeOnly" | "moreThanSent" | "whereIsRest" | "transferMoved" | "noPayWay" | "payOff" | "upiTwice" | "lastShop" | "badDiscount" | "paidTooMuch" | "whoOwes" | "saleCancelled" | "moreThanSold" | "customerTwice" | "planStores" | "planProducts" | "planStaff" | "planFeature";
 export type Outcome = { ok: true; state: State; id: string } | { ok: false; error: ErrorCode; variantId?: string };
 
-export const emptyState: State = { products: [], entries: [], sales: [], shops: [], members: [], vendors: [], orders: [], bills: [], payments: [], webOrders: [], transfers: [], nextId: 1 };
+export const emptyState: State = { products: [], entries: [], sales: [], shops: [], members: [], vendors: [], orders: [], bills: [], payments: [], webOrders: [], transfers: [], customers: [], customerPayments: [], pay: newPaySettings(), plan: "free", planStores: 1, planUntil: null, timeZone: DEFAULT_ZONE, nextId: 1 };
+
+/** The next number after the highest one used, so a deleted record never leads to the same number twice. */
+export const nextNumber = (prefix: string, used: { number: string }[], first: number) => `${prefix}-${used.reduce((top, { number }) => Math.max(top, number.startsWith(`${prefix}-`) ? Number(number.slice(prefix.length + 1)) || 0 : 0), first - 1) + 1}`;
 
 export type StockIndex = ReadonlyMap<string, number>;
 const key = (variantId: string, shopId: string) => `${variantId}/${shopId}`;
@@ -141,8 +184,32 @@ export function recordStock(
   return { ok: true, id, state: { ...state, entries: [entry, ...state.entries], nextId: state.nextId + 1 } };
 }
 
+/** Shares a discount over the lines by their price, in whole rupees where it can. The parts always add up to the whole. */
+function shareOff(totals: number[], discount: number): number[] {
+  const whole = totals.reduce((sum, total) => sum + total, 0);
+  const step = [...totals, discount].every((money) => money % 100 === 0) ? 100 : 1;
+  let before = 0;
+  let given = 0;
+  return totals.map((total) => {
+    before += total;
+    const upTo = whole ? Number((BigInt(discount) * BigInt(before)) / BigInt(whole) / BigInt(step)) * step : 0;
+    const part = upTo - given;
+    given = upTo;
+    return part;
+  });
+}
+
+export type SaleInput = {
+  shopId: string;
+  lines: { variantId: string; quantity: number }[];
+  discount?: number;
+  /** "cash" or "upi" when all of it was paid in one way. Anything less than the total is credit. */
+  paid: Payment | Paid;
+  customerId?: string | null;
+};
+
 /** A counter sale. All lines succeed together or none do. Prices come from the product list, never from the screen. */
-export function sell(state: State, input: { shopId: string; payment: Payment; lines: { variantId: string; quantity: number }[] }, { at, by }: Actor): Outcome {
+export function sell(state: State, input: SaleInput, { at, by }: Actor): Outcome {
   if (input.lines.length === 0) return { ok: false, error: "emptySale" };
   if (!state.shops.some((shop) => shop.id === input.shopId)) return { ok: false, error: "unknown" };
   const wanted = new Map<string, number>();
@@ -157,20 +224,21 @@ export function sell(state: State, input: { shopId: string; payment: Payment; li
     if (!found) return { ok: false, error: "unknown", variantId };
     if (stockIn(index, state.shops, variantId, input.shopId) < quantity) return { ok: false, error: "notEnough", variantId };
     const { price, cost } = found.variant;
-    lines.push({ variantId, name: variantName(found.product, found.variant), quantity, price, total: lineTotal(price, quantity), cost });
+    lines.push({ variantId, name: variantName(found.product, found.variant), quantity, price, total: lineTotal(price, quantity), cost, off: 0 });
   }
+  const goods = lines.reduce((sum, line) => sum + line.total, 0);
+  const discount = input.discount ?? 0;
+  if (!Number.isSafeInteger(discount) || discount < 0 || discount > goods) return { ok: false, error: "badDiscount" };
+  shareOff(lines.map((line) => line.total), discount).forEach((off, position) => (lines[position].off = off));
+  const total = goods - discount;
+  const paid: Paid = typeof input.paid === "string" ? { cash: 0, upi: 0, [input.paid]: total } : input.paid;
+  if (![paid.cash, paid.upi].every((money) => Number.isSafeInteger(money) && money >= 0) || paid.cash + paid.upi > total) return { ok: false, error: "paidTooMuch" };
+  const customerId = input.customerId ?? null;
+  if (customerId && !state.customers.some((customer) => customer.id === customerId)) return { ok: false, error: "unknown" };
+  if (paid.cash + paid.upi < total && !customerId) return { ok: false, error: "whoOwes" };
   const id = `s${state.nextId}`;
-  const sale: Sale = { id, at, by, shopId: input.shopId, payment: input.payment, orderId: null, fee: 0, lines, total: lines.reduce((sum, line) => sum + line.total, 0) };
-  const entries = lines.map<Entry>((line, position) => ({
-    id: `e${state.nextId + 1 + position}`,
-    at,
-    by,
-    shopId: input.shopId,
-    variantId: line.variantId,
-    kind: "sale",
-    change: -line.quantity,
-    reason: "",
-  }));
+  const sale: Sale = { id, number: nextNumber("S", state.sales, 101), at, by, shopId: input.shopId, lines, discount, fee: 0, total, paid, customerId, orderId: null, returnOf: null, cancelled: null, reason: "" };
+  const entries = lines.map<Entry>((line, position) => ({ id: `e${state.nextId + 1 + position}`, at, by, shopId: input.shopId, variantId: line.variantId, kind: "sale", change: -line.quantity, reason: sale.number }));
   return { ok: true, id, state: { ...state, sales: [sale, ...state.sales], entries: [...entries, ...state.entries], nextId: state.nextId + 1 + lines.length } };
 }
 
@@ -198,8 +266,9 @@ export function saveProduct(state: State, input: ProductInput, shopId: string, {
 /** A new shop gets its own page at once, closed until the owner opens it. */
 export function addShop(state: State, shop: Pick<Shop, "name" | "city">): Outcome {
   const id = `h${state.nextId}`;
-  const online = newOnlineShop(freeSlug(state.shops, shop.name));
-  return { ok: true, id, state: { ...state, shops: [...state.shops, { ...shop, id, online }], nextId: state.nextId + 1 } };
+  const online = newOnlineShop(shop.name, state.shops.map((item) => item.online.code));
+  const members = state.members.map((member) => (member.role === "owner" ? { ...member, shopIds: [...member.shopIds, id] } : member));
+  return { ok: true, id, state: { ...state, shops: [...state.shops, { ...shop, id, state: state.shops.at(0)?.state ?? "", online }], members, nextId: state.nextId + 1 } };
 }
 
 export function saveMember(state: State, member: Omit<Member, "id">, memberId?: string): Outcome {
@@ -238,7 +307,7 @@ export function expiringSoon(state: State, index: StockIndex, scope: Scope) {
 
 export function salesOn(state: State, scope: Scope, day: string) {
   const sales = state.sales.filter((sale) => dayKey(sale.at) === day && (scope === ALL || sale.shopId === scope));
-  return { count: sales.length, total: sales.reduce((sum, sale) => sum + sale.total, 0) };
+  return { count: sales.filter(isBill).length, total: sales.reduce((sum, sale) => sum + sale.total, 0) };
 }
 
 /** Products by money taken since a day. */
@@ -250,8 +319,8 @@ export function bestSellers(state: State, scope: Scope, sinceDay: string, limit 
       const product = findVariant(state.products, line.variantId)?.product;
       if (!product) continue;
       const row = totals.get(product.id) ?? { product, quantity: 0, total: 0 };
-      totals.set(product.id, { product, quantity: row.quantity + line.quantity, total: row.total + line.total });
+      totals.set(product.id, { product, quantity: row.quantity + line.quantity, total: row.total + lineNet(line) });
     }
   }
-  return [...totals.values()].sort((a, b) => b.total - a.total).slice(0, limit);
+  return [...totals.values()].filter((row) => row.total > 0).sort((a, b) => b.total - a.total).slice(0, limit);
 }

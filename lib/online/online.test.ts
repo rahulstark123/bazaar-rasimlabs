@@ -3,7 +3,7 @@ import { ONE } from "@/lib/inventory/quantity";
 import { addShop, indexStock } from "@/lib/inventory/model";
 import { createSampleState } from "@/lib/inventory/sample";
 import { checkoutSchema, onlineSchema } from "@/lib/online/schema";
-import { cartTotals, catalogue, freeSlug, readCart, saveOnline, stepCart } from "@/lib/online/shop";
+import { cartTotals, catalogue, newOnlineShop, readCart, saveOnline, stepCart } from "@/lib/online/shop";
 import { whatsappLink } from "@/lib/whatsapp";
 
 const state = createSampleState();
@@ -26,11 +26,12 @@ describe("shop page", () => {
     expect(catalogue(state, index, hidden).map((item) => item.name)).not.toContain("Toor dal");
   });
   it("gives every shop a different, allowed address", () => {
-    expect(freeSlug(state.shops, "Sharma General Store")).toBe("sharma-general-store-2");
-    expect(freeSlug(state.shops, "Login")).toBe("login-2");
-    expect(freeSlug(state.shops, "दुकान")).toMatch(/^shop/);
-    expect(saveOnline(state, main.id, { slug: station.online.slug })).toMatchObject({ error: "slugTaken" });
-    expect(saveOnline(state, main.id, { slug: "dashboard" })).toMatchObject({ error: "slugTaken" });
+    const taken = state.shops.map((shop) => shop.online.code);
+    expect(new Set(taken).size).toBe(2);
+    expect(newOnlineShop("Sharma General Store", taken)).toMatchObject({ slug: "sharma-general-store", live: false });
+    expect(newOnlineShop("दुकान", taken).slug).toBe("shop");
+    expect(saveOnline(state, main.id, { slug: station.online.slug }).ok).toBe(true);
+    expect(saveOnline(state, main.id, { slug: "a b" })).toMatchObject({ error: "slug" });
     expect(saveOnline(state, main.id, { pickup: false, delivery: false })).toMatchObject({ error: "noWay" });
   });
 });

@@ -16,14 +16,13 @@ import { ChoicePill, Dialog, Field, FieldError, FormError, SelectField } from "@
 import { appText } from "@/data/content";
 import { findVariant, lowStock, variantName, type State } from "@/lib/inventory/model";
 import { BILL_GST, purchaseSchema, readLine, type PurchaseLineValues, type PurchaseMode, type PurchaseValues } from "@/lib/inventory/purchase-schema";
-import { GST_MODES, PAY_MODES, billTotals, dueDate, lastBought, payVendor, receivedOn, saveBill, saveOrder, type Order } from "@/lib/inventory/purchases";
+import { GST_MODES, PAY_MODES, billTotals, dueDate, lastBought, receivedOn, type Order } from "@/lib/inventory/purchases";
 import { allowsDecimals, formatQuantity, lineTotal } from "@/lib/inventory/quantity";
 import { daysAgoKey } from "@/lib/inventory/time";
 import { formatPaise, paiseToInput, parseRupees } from "@/lib/money";
-import { readPhoto } from "@/lib/photo";
+import { usePhotoUpload } from "@/components/app/use-photo-upload";
 
 const { purchase: text, modes } = appText.vendors;
-const { errors } = appText;
 const plain = (quantity: number) => formatQuantity(quantity).replace(/,/g, "");
 
 /** A new line starts from the last bill for that product, because rates rarely change much. */
@@ -90,7 +89,7 @@ export function PurchaseForm({ mode, vendorId, orderId, onClose, onSaved }: { mo
   const [addingVendor, setAddingVendor] = useState(false);
   const [creating, setCreating] = useState<string | null>(null);
   const [photo, setPhoto] = useState<string>();
-  const [photoError, setPhotoError] = useState<string>();
+  const { busy: savingPhoto, error: photoError, upload } = usePhotoUpload("bill");
 
   const vendor = state.vendors.find((item) => item.id === values.vendorId);
   const chosen = new Set(values.lines.map((line) => line.variantId));
@@ -121,34 +120,27 @@ export function PurchaseForm({ mode, vendorId, orderId, onClose, onSaved }: { mo
     if (mode === "bill") setValue("due", dueDate(getValues("date"), added));
   }, [newVendor, state.vendors, mode, setValue, getValues]);
 
-  const submit = form.handleSubmit((input) => {
+  const submit = form.handleSubmit(async (input) => {
     setError(null);
     const { vendorId, shopId, due, note } = input;
-    const actor = store.actor();
-    let outcome = isOrder
-      ? saveOrder(state, { vendorId, shopId, expected: due || null, note, lines: input.lines.map(({ variantId, quantity, rate }) => ({ variantId, quantity, rate: rate || null })) }, actor, order?.id)
-      : saveBill(state, { ...input, kind: mode, due: mode === "return" ? input.date : due, orderId: mode === "bill" ? (order?.id ?? null) : null, lines: input.withItems ? input.lines.map((line) => (input.gstMode === "none" ? { ...line, gst: 0 } : line)) : [], photo }, actor);
-    const id = outcome.ok ? outcome.id : "";
-    if (outcome.ok && mode === "bill" && input.paid > 0) {
-      outcome = payVendor(outcome.state, { vendorId, billId: id, amount: input.paid, mode: input.payMode, date: input.date, reference: "" }, actor);
-    }
-    const problem = store.keep(outcome, text.saved[mode]);
-    if (!outcome.ok) {
-      const { variantId, error: code } = outcome;
+    const { amount, charges, discount, gstMode, round, updateCost, number, date, paid, payMode } = input;
+    const saved = isOrder
+      ? await store.keep("saveOrder", { orderId: order?.id, vendorId, shopId, expected: due || null, note, lines: input.lines.map(({ variantId, quantity, rate }) => ({ variantId, quantity, rate: rate || null })) }, text.saved[mode])
+      : await store.keep("saveBill", { vendorId, shopId, note, amount, charges, discount, gstMode, round, updateCost, number, date, paid: mode === "bill" ? paid : 0, payMode, kind: mode, due: mode === "return" ? input.date : due, orderId: mode === "bill" ? (order?.id ?? null) : null, lines: input.withItems ? input.lines.map((line) => (input.gstMode === "none" ? { ...line, gst: 0 } : line)) : [], photo }, text.saved[mode]);
+    if (!saved.ok) {
+      const { variantId, error: code, message } = saved;
       const index = input.lines.findIndex((line) => line.variantId === variantId);
-      if (index >= 0) return form.setError(`lines.${index}.quantity`, { message: problem! }, { shouldFocus: true });
-      if (code === "billTwice") return form.setError("number", { message: problem! }, { shouldFocus: true });
-      return setError(problem);
+      if (index >= 0) return form.setError(`lines.${index}.quantity`, { message }, { shouldFocus: true });
+      if (code === "billTwice") return form.setError("number", { message }, { shouldFocus: true });
+      return setError(message);
     }
     onClose();
-    onSaved(id);
+    onSaved(saved.id);
   });
 
   async function choosePhoto(file?: File) {
-    if (!file) return;
-    const small = await readPhoto(file, 1400);
-    setPhotoError(small ? undefined : errors.photo);
-    if (small) setPhoto(small);
+    const [saved] = await upload(file ? [file] : []);
+    if (saved) setPhoto(saved);
   }
 
   const money = { inputMode: "decimal", autoComplete: "off", prefix: "₹", className: "tabular-nums" } as const;
@@ -265,7 +257,7 @@ export function PurchaseForm({ mode, vendorId, orderId, onClose, onSaved }: { mo
             {!isOrder && (
               <div>
                 <label className="relative flex min-h-16 cursor-pointer items-center gap-4 overflow-hidden rounded-2xl border border-dashed border-foreground/45 bg-card p-3 font-medium has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-ring">
-                  <input type="file" accept="image/*" className="sr-only" onChange={(event) => choosePhoto(event.target.files?.[0])} />
+                  <input type="file" accept="image/*" disabled={savingPhoto} className="sr-only" onChange={(event) => choosePhoto(event.target.files?.[0])} />
                   {photo ? (
                     <span className="relative size-16 overflow-hidden rounded-lg">
                       <Image src={photo} alt={text.photoAlt} fill unoptimized className="object-cover" />
@@ -273,7 +265,7 @@ export function PurchaseForm({ mode, vendorId, orderId, onClose, onSaved }: { mo
                   ) : (
                     <Camera className="ml-2 size-6 text-brand" aria-hidden="true" />
                   )}
-                  {photo ? text.photoChange : text.photo}
+                  {savingPhoto ? appText.form.savingPhoto : photo ? text.photoChange : text.photo}
                 </label>
                 <FieldError id="bill-photo-error" message={photoError} />
               </div>
@@ -342,7 +334,7 @@ export function PurchaseForm({ mode, vendorId, orderId, onClose, onSaved }: { mo
             </div>
           )}
           <FormError message={error} />
-          <Button type="submit" className="h-14 text-base">
+          <Button type="submit" disabled={savingPhoto} className="h-14 text-base">
             {text.save[mode]}
           </Button>
         </section>

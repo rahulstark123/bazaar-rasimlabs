@@ -14,6 +14,7 @@ import { appText } from "@/data/content";
 import { boughtTogether, busyTimes, canCompare, change, movers, onlineNumbers, runningOut, shopRows, type Mover } from "@/lib/inventory/analytics";
 import { ALL } from "@/lib/inventory/model";
 import { ONE, allowsDecimals } from "@/lib/inventory/quantity";
+import { Tips } from "@/components/app/ai/tips";
 import { buckets, rangeBefore, salesIn, sumSales, type Range, type Sums } from "@/lib/inventory/reports";
 import { daysAgoKey } from "@/lib/inventory/time";
 import { formatPaise } from "@/lib/money";
@@ -209,6 +210,9 @@ export function AnalyticsScreen() {
             ))}
           </dl>
           {!before && <p className="mt-6 text-muted-foreground">{text.noCompare}</p>}
+          <div className="mt-12">
+            <Tips key={scope} />
+          </div>
 
           <section className="mt-14">
             <h2 className={cn(sectionTitle, "mb-4")}>{text.trend}</h2>

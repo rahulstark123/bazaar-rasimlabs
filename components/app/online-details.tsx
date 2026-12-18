@@ -4,6 +4,7 @@ import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
+import { LineIdeas } from "@/components/app/ai/ai-parts";
 import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogCancel, Field, FieldError, FormError } from "@/components/ui/field";
@@ -11,7 +12,7 @@ import { appText } from "@/data/content";
 import type { Shop } from "@/lib/inventory/model";
 import { paiseToInput } from "@/lib/money";
 import { onlineSchema } from "@/lib/online/schema";
-import { saveOnline, type OnlineShop } from "@/lib/online/shop";
+import { type OnlineShop } from "@/lib/online/shop";
 import { SLUG_MAX } from "@/lib/slug";
 import { cn } from "@/lib/utils";
 
@@ -27,26 +28,25 @@ const startingValues = ({ slug, tagline, hours, address, phone, pickup, delivery
 
 /** What customers read and how they get their goods, for one shop. */
 export function OnlineDetails({ shop, onClose }: { shop: Shop; onClose: () => void }) {
-  const { state, keep } = useStore();
+  const { keep } = useStore();
   const [error, setError] = useState<string | null>(null);
-  const { register, control, handleSubmit, setError: mark, formState } = useForm({ resolver: zodResolver(onlineSchema), defaultValues: startingValues(shop.online) });
+  const { register, control, getValues, setValue, handleSubmit, formState } = useForm({ resolver: zodResolver(onlineSchema), defaultValues: startingValues(shop.online) });
   const delivery = useWatch({ control, name: "delivery" });
   const problems = formState.errors;
-  const submit = handleSubmit((values) => {
+  const submit = handleSubmit(async (values) => {
     setError(null);
-    const outcome = saveOnline(state, shop.id, values);
-    const problem = keep(outcome, text.saved);
-    if (outcome.ok) return onClose();
-    if (outcome.error === "slugTaken") mark("slug", { message: problem! }, { shouldFocus: true });
-    else setError(problem);
+    const saved = await keep("saveOnline", { shopId: shop.id, change: values }, text.saved);
+    if (saved.ok) onClose();
+    else setError(saved.message);
   });
   const money = { inputMode: "decimal", autoComplete: "off", prefix: "₹", className: "tabular-nums" } as const;
   const tick = "flex min-h-11 cursor-pointer items-center gap-3.5 font-medium";
   return (
     <Dialog size="medium" guard title={text.settings} lead={shop.name} onClose={onClose}>
       <form noValidate onSubmit={submit} className="mt-6 grid gap-5">
-        <Field id="online-slug" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={SLUG_MAX} label={text.slug} hint={text.slugHint} error={problems.slug?.message} {...register("slug")} />
+        <Field id="online-slug" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={SLUG_MAX} label={text.slug} prefix={`${shop.online.code}/`} hint={text.slugHint} error={problems.slug?.message} {...register("slug")} />
         <Field id="online-tagline" autoComplete="off" maxLength={80} label={text.tagline} hint={text.taglineHint} optional error={problems.tagline?.message} {...register("tagline")} />
+        <LineIdeas kind="tagline" shop={shop} idea={() => getValues("tagline")} max={80} onPick={(line) => setValue("tagline", line, { shouldDirty: true, shouldValidate: true })} />
         <Field id="online-hours" autoComplete="off" maxLength={60} label={text.hours} hint={text.hoursHint} optional error={problems.hours?.message} {...register("hours")} />
         <Field id="online-address" autoComplete="off" maxLength={160} label={text.address} optional error={problems.address?.message} {...register("address")} />
         <Field id="online-phone" type="tel" autoComplete="off" prefix="+91" label={text.phone} hint={text.phoneHint} optional error={problems.phone?.message} className="tabular-nums" {...register("phone")} />

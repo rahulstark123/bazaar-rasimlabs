@@ -11,11 +11,10 @@ import { PaymentDialog } from "@/components/app/vendors/payment-dialog";
 import { BackLink, DueBadge, Missing, ReasonDialog, paths } from "@/components/app/vendors/vendor-parts";
 import { Button } from "@/components/ui/button";
 import { appText } from "@/data/content";
-import { stateCode } from "@/lib/gstin";
+import { stateName } from "@/lib/gstin";
 import { findVariant } from "@/lib/inventory/model";
-import { billStatus, cancelBill, vendorDues } from "@/lib/inventory/purchases";
+import { billStatus, vendorDues } from "@/lib/inventory/purchases";
 import { formatQuantity } from "@/lib/inventory/quantity";
-import { SAMPLE_STATE_CODE } from "@/lib/inventory/sample";
 import { formatDate } from "@/lib/inventory/time";
 import { formatPaise } from "@/lib/money";
 
@@ -23,7 +22,7 @@ const { bills: text, purchase, detail } = appText.vendors;
 
 export function BillDetail() {
   const { id } = useParams<{ id: string }>();
-  const { state, keep, actor } = useStore();
+  const { state, keep } = useStore();
   const [paying, setPaying] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const bill = state.bills.find((item) => item.id === id);
@@ -38,7 +37,7 @@ export function BillDetail() {
   const taxable = bill.lines.reduce((sum, line) => sum + line.taxable, 0);
   const tax = bill.lines.reduce((sum, line) => sum + line.tax, 0);
   // Inside one state GST is shared as CGST and SGST. Between states it is IGST.
-  const sameState = !vendor.gstin || stateCode(vendor.gstin) === SAMPLE_STATE_CODE;
+  const sameState = !vendor.gstin || stateName(vendor.gstin) === shop?.state;
   const half = Math.floor(tax / 2);
   const sums: [string, number][] = [
     [purchase.subtotal, taxable],
@@ -155,7 +154,7 @@ export function BillDetail() {
           title={bill.kind === "return" ? `${text.cancelReturn}?` : text.cancelTitle}
           lead={bill.kind === "return" ? text.cancelReturnText : text.cancelText}
           action={bill.kind === "return" ? text.cancelReturn : text.cancel}
-          onConfirm={(reason) => keep(cancelBill(state, bill.id, reason, actor()), text.cancelDone)}
+          onConfirm={(reason) => keep("cancelBill", { billId: bill.id, reason }, text.cancelDone)}
           onClose={() => setCancelling(false)}
         />
       )}

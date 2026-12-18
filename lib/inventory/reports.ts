@@ -1,4 +1,4 @@
-import { ALL, findVariant, stockIn, type Payment, type Product, type Sale, type Scope, type SoldLine, type State, type StockIndex } from "@/lib/inventory/model";
+import { ALL, creditOf, findVariant, isBill, lineNet, stockIn, type Payment, type Product, type Sale, type Scope, type SoldLine, type State, type StockIndex } from "@/lib/inventory/model";
 import { lineTotal } from "@/lib/inventory/quantity";
 import { addDays, dayKey, daysAgoKey, hourOf } from "@/lib/inventory/time";
 
@@ -34,18 +34,18 @@ const within = (at: string, { from, to }: Range) => {
 export const salesIn = (state: State, scope: Scope, range: Range) => state.sales.filter((sale) => (scope === ALL || sale.shopId === scope) && within(sale.at, range));
 
 /** Null when the cost was not known at the time of the sale. */
-export const lineProfit = (line: SoldLine) => (line.cost === null ? null : line.total - lineTotal(line.cost, line.quantity));
+export const lineProfit = (line: SoldLine) => (line.cost === null ? null : lineNet(line) - Math.sign(line.quantity) * lineTotal(line.cost, Math.abs(line.quantity)));
 
 /** `unknown` is the money from goods without a cost price. It is in the sales but not in the profit. */
 export type Sums = { sales: number; bills: number; profit: number; unknown: number; fees: number };
 export function sumSales(sales: Sale[]): Sums {
-  const sums: Sums = { sales: 0, bills: sales.length, profit: 0, unknown: 0, fees: 0 };
+  const sums: Sums = { sales: 0, bills: sales.filter(isBill).length, profit: 0, unknown: 0, fees: 0 };
   for (const sale of sales) {
     sums.sales += sale.total;
     sums.fees += sale.fee;
     for (const line of sale.lines) {
       const profit = lineProfit(line);
-      if (profit === null) sums.unknown += line.total;
+      if (profit === null) sums.unknown += lineNet(line);
       else sums.profit += profit;
     }
   }
@@ -97,32 +97,33 @@ export function productRows(state: State, sales: Sale[]): ProductRow[] {
     rows.set(product.id, {
       product,
       quantity: row.quantity + line.quantity,
-      sales: row.sales + line.total,
+      sales: row.sales + lineNet(line),
       profit: profit === null ? row.profit : (row.profit ?? 0) + profit,
-      unknown: row.unknown + (profit === null ? line.total : 0),
+      unknown: row.unknown + (profit === null ? lineNet(line) : 0),
     });
   }
-  return [...rows.values()];
+  // Goods that all came back are left out.
+  return [...rows.values()].filter((row) => row.quantity !== 0 || row.sales !== 0);
 }
 
 export type Share = { key: string; sales: number };
 function shares(sales: Sale[], read: (sale: Sale) => [key: string, amount: number][]): Share[] {
   const sums = new Map<string, number>();
   for (const [key, amount] of sales.flatMap(read)) sums.set(key, (sums.get(key) ?? 0) + amount);
-  return [...sums].map(([key, amount]) => ({ key, sales: amount })).sort((a, b) => b.sales - a.sales);
+  return [...sums].map(([key, amount]) => ({ key, sales: amount })).filter((share) => share.sales > 0).sort((a, b) => b.sales - a.sales);
 }
 export const byShop = (sales: Sale[]) => shares(sales, (sale) => [[sale.shopId, sale.total]]);
-export const byPayment = (sales: Sale[]) => shares(sales, (sale) => [[sale.payment, sale.total]]) as { key: Payment; sales: number }[];
+export const byPayment = (sales: Sale[]) => shares(sales, (sale) => [["cash", sale.paid.cash], ["upi", sale.paid.upi], ["credit", creditOf(sale)]]) as { key: Payment | "credit"; sales: number }[];
 export const byPlace = (sales: Sale[]) => shares(sales, (sale) => [[sale.orderId ? "online" : "counter", sale.total]]) as { key: "online" | "counter"; sales: number }[];
 export const byPerson = (sales: Sale[]) => shares(sales, (sale) => [[sale.by, sale.total]]);
 /** Delivery money is left out, because it belongs to no category. */
-export const byCategory = (state: State, sales: Sale[]) => shares(sales, (sale) => sale.lines.map((line) => [findVariant(state.products, line.variantId)?.product.category ?? "", line.total]));
+export const byCategory = (state: State, sales: Sale[]) => shares(sales, (sale) => sale.lines.map((line) => [findVariant(state.products, line.variantId)?.product.category ?? "", lineNet(line)]));
 
 const shopIds = (state: State, scope: Scope) => state.shops.filter((shop) => scope === ALL || shop.id === scope).map((shop) => shop.id);
 
 /** Goods on the shelf that nobody bought in this time, the most money first. `value` is null without a cost price. */
 export function unsold(state: State, index: StockIndex, sales: Sale[], scope: Scope) {
-  const sold = new Set(sales.flatMap((sale) => sale.lines.map((line) => findVariant(state.products, line.variantId)?.product.id)));
+  const sold = new Set(sales.filter(isBill).flatMap((sale) => sale.lines.map((line) => findVariant(state.products, line.variantId)?.product.id)));
   return state.products
     .filter((product) => !sold.has(product.id))
     .map((product) => {

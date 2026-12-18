@@ -5,17 +5,19 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Eye, EyeOff, Plus } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { PageHeading } from "@/components/app/parts";
+import { PlanDialog, useCanUse } from "@/components/app/plan-lock";
 import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
-import { ChoicePill, Dialog, Field, FieldError } from "@/components/ui/field";
+import { ChoicePill, Dialog, Field, FieldError, FormError } from "@/components/ui/field";
 import { appText } from "@/data/content";
-import { saveMember, type Member } from "@/lib/inventory/model";
+import { type Member } from "@/lib/inventory/model";
 import { memberSchema } from "@/lib/inventory/schema";
 
 const { staff: text, roles } = appText;
 
 function MemberDialog({ member, onClose }: { member?: Member; onClose: () => void }) {
   const { state, shopId, keep } = useStore();
+  const [error, setError] = useState<string | null>(null);
   const { register, handleSubmit, formState } = useForm({
     resolver: zodResolver(memberSchema),
     defaultValues: {
@@ -27,9 +29,10 @@ function MemberDialog({ member, onClose }: { member?: Member; onClose: () => voi
     },
   });
   const problems = formState.errors;
-  const submit = handleSubmit((values) => {
-    keep(saveMember(state, values, member?.id), `${values.name} ${text.saved}`);
-    onClose();
+  const submit = handleSubmit(async (values) => {
+    const saved = await keep("saveStaff", { memberId: member?.id, ...values }, `${values.name} ${text.saved}`);
+    if (saved.ok) onClose();
+    else setError(saved.message);
   });
 
   return (
@@ -66,6 +69,7 @@ function MemberDialog({ member, onClose }: { member?: Member; onClose: () => voi
           <input type="checkbox" className="size-5 shrink-0 accent-brand" {...register("seesCost")} />
           {text.seesCost}
         </label>
+        <FormError message={error} />
         <Button type="submit" className="h-13 text-base">
           {text.save}
         </Button>
@@ -77,6 +81,7 @@ function MemberDialog({ member, onClose }: { member?: Member; onClose: () => voi
 export function StaffScreen() {
   const { state } = useStore();
   const [open, setOpen] = useState<Member | "new" | null>(null);
+  const hasStaff = useCanUse("staff");
 
   return (
     <>
@@ -92,7 +97,7 @@ export function StaffScreen() {
       />
       <ul className="mt-10 divide-y divide-border border-y border-border">
         {state.members.map((member) => {
-          const shops = member.role === "owner" ? appText.allShops : state.shops.filter((shop) => member.shopIds.includes(shop.id)).map((shop) => shop.name).join(", ");
+          const shops = member.role === "owner" ? appText.allShops : state.shops.filter((shop) => member.shopIds.includes(shop.id)).map((shop) => shop.name).join(", ") || text.noShop;
           const Icon = member.seesCost ? Eye : EyeOff;
           return (
             <li key={member.id} className="grid gap-x-8 gap-y-3 py-6 sm:grid-cols-[1.1fr_1.4fr_5rem] sm:items-center">
@@ -119,7 +124,8 @@ export function StaffScreen() {
           );
         })}
       </ul>
-      {open && <MemberDialog member={open === "new" ? undefined : open} onClose={() => setOpen(null)} />}
+      {open === "new" && !hasStaff && <PlanDialog feature="staff" onClose={() => setOpen(null)} />}
+      {open && (open !== "new" || hasStaff) && <MemberDialog member={open === "new" ? undefined : open} onClose={() => setOpen(null)} />}
     </>
   );
 }

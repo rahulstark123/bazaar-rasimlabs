@@ -1,7 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Check, Minus, Plus, Search, X } from "lucide-react";
+import { AiMark } from "@/components/app/ai/ai-parts";
+import { ListDialog } from "@/components/app/ai/list-dialog";
+import { SaleSums, SaleTabs, billOf, billPath } from "@/components/app/billing/bill-parts";
+import { CheckoutPart } from "@/components/app/billing/checkout";
 import { matches } from "@/components/app/product-list";
 import { PageHeading, ProductPicture, amount } from "@/components/app/parts";
 import { BillDialog } from "@/components/app/orders/bill-dialog";
@@ -9,21 +14,26 @@ import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
 import { ChoicePill, FormError } from "@/components/ui/field";
 import { appText } from "@/data/content";
-import { ALL, findVariant, sell, stockIn, variantName, type Payment, type Sale } from "@/lib/inventory/model";
+import type { ListGood, ListResult } from "@/lib/ai/list";
+import { newCheckout, settle } from "@/lib/inventory/checkout";
+import { customerBalance } from "@/lib/inventory/customers";
+import { ALL, creditOf, findVariant, stockIn, variantName, type Sale } from "@/lib/inventory/model";
 import { ONE, allowsDecimals, formatQuantity, lineTotal, parseQuantity } from "@/lib/inventory/quantity";
 import { formatPaise } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
-const { sale: text, errors } = appText;
+const { sale: text, errors, billing, ai: { list } } = appText;
 /** The quantity stays as typed until the sale is finished, so "2." can become "2.5". */
 type CartLine = { variantId: string; typed: string };
 
 const roundButton = "inline-flex size-11 cursor-pointer items-center justify-center rounded-full hover:bg-foreground/[0.07] disabled:cursor-default disabled:opacity-40";
 
 function SaleDone({ sale, onNext }: { sale: Sale; onNext: () => void }) {
+  const { state } = useStore();
   const [printing, setPrinting] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
+  const customer = state.customers.find((item) => item.id === sale.customerId);
   return (
     <div className="mx-auto max-w-md py-6 text-center">
       <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-brand text-brand-foreground">
@@ -32,30 +42,29 @@ function SaleDone({ sale, onNext }: { sale: Sale; onNext: () => void }) {
       <h1 ref={heading} tabIndex={-1} className="mt-5 font-display text-5xl outline-none">
         {text.done}
       </h1>
-      <p className="mt-2 text-muted-foreground">{text.doneText}</p>
-      <ul className="mt-8 divide-y divide-border border-y border-border text-left">
-        {sale.lines.map((line) => (
-          <li key={line.variantId} className="flex justify-between gap-4 py-3 tabular-nums">
-            <span>
-              {line.name} <span className="text-muted-foreground">× {formatQuantity(line.quantity)}</span>
-            </span>
-            <span className="font-medium">{formatPaise(line.total)}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="flex items-baseline justify-between py-4 text-left">
-        <span>
-          {text.total}, {text[sale.payment]}
-        </span>
-        <span className="font-display text-4xl tabular-nums">{formatPaise(sale.total)}</span>
+      <p className="mt-2 text-muted-foreground">
+        {billing.bills.one} {sale.number}. {text.doneText}
       </p>
-      <Button onClick={onNext} className="mt-4 h-13 w-full text-base">
+      <div className="mt-8 text-left">
+        <SaleSums sale={sale} />
+      </div>
+      {customer && creditOf(sale) > 0 && (
+        <p className="mt-4 rounded-2xl bg-sand-200 p-4 text-left font-medium tabular-nums text-cobalt-950">
+          {customer.name}: {billing.checkout.owesAfter.toLowerCase()} {formatPaise(Math.max(customerBalance(state, customer.id), 0))}
+        </p>
+      )}
+      <Button onClick={onNext} className="mt-6 h-13 w-full text-base">
         {text.next}
       </Button>
-      <Button variant="outline" onClick={() => setPrinting(true)} className="mt-3 h-13 w-full text-base">
-        {text.print}
-      </Button>
-      {printing && <BillDialog bill={sale} onClose={() => setPrinting(false)} />}
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <Button variant="outline" onClick={() => setPrinting(true)} className="h-13 text-base">
+          {text.print}
+        </Button>
+        <Button asChild variant="outline" className="h-13 text-base">
+          <Link href={billPath(sale.id)}>{billing.checkout.seeBill}</Link>
+        </Button>
+      </div>
+      {printing && <BillDialog bill={billOf(state, sale)} onClose={() => setPrinting(false)} />}
     </div>
   );
 }
@@ -67,8 +76,13 @@ export function SaleScreen() {
   const stock = (variantId: string, shop: string) => stockIn(free, state.shops, variantId, shop);
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<CartLine[]>([]);
-  const [payment, setPayment] = useState<Payment>("cash");
+  const [checkout, setCheckout] = useState(newCheckout);
+  const [tried, setTried] = useState(false);
+  /** Changes with each new bill, so the checkout starts closed again. */
+  const [cartKey, setCartKey] = useState(0);
   const [problem, setProblem] = useState<{ message: string; variantId?: string } | null>(null);
+  const [listing, setListing] = useState(false);
+  const [read, setRead] = useState<ListResult | null>(null);
   const [doneId, setDoneId] = useState<string | null>(null);
 
   const done = state.sales.find((sale) => sale.id === doneId);
@@ -81,7 +95,9 @@ export function SaleScreen() {
     const quantity = parseQuantity(line.typed) ?? 0;
     return [{ ...line, ...found, quantity, total: lineTotal(found.variant.price, quantity) }];
   });
-  const total = lines.reduce((sum, line) => sum + line.total, 0);
+  const goodsTotal = lines.reduce((sum, line) => sum + line.total, 0);
+  const settled = settle(goodsTotal, checkout);
+  const total = settled.total;
 
   function change(variantId: string, typed: string) {
     setProblem(null);
@@ -99,25 +115,40 @@ export function SaleScreen() {
     else change(variantId, formatQuantity(next).replace(/,/g, ""));
   }
 
-  function finish() {
+  /** What the bill already has is taken off first, so a second list never goes past the stock. */
+  const listGoods = (): ListGood[] =>
+    state.products.flatMap((product) =>
+      product.variants.map((variant) => ({ variantId: variant.id, name: variantName(product, variant), unit: product.unit, left: stock(variant.id, shopId) - (lines.find((line) => line.variantId === variant.id)?.quantity ?? 0) })),
+    );
+  function addList(result: ListResult) {
+    for (const { variantId, quantity } of result.lines) step(variantId, quantity);
+    setRead(result);
+  }
+
+  async function finish() {
     const wrong = lines.find((line) => line.quantity <= 0 || (!allowsDecimals(line.product.unit) && line.quantity % ONE));
     if (wrong) return setProblem({ message: `${variantName(wrong.product, wrong.variant)}: ${wrong.quantity <= 0 ? errors.badQuantity : errors.wholeOnly}`, variantId: wrong.variantId });
-    const outcome = sell(state, { shopId, payment, lines: lines.map(({ variantId, quantity }) => ({ variantId, quantity })) }, store.actor());
-    const message = store.keep(outcome, text.done);
-    if (!outcome.ok) {
-      const line = lines.find((item) => item.variantId === outcome.variantId);
-      return setProblem({ message: line ? `${variantName(line.product, line.variant)}: ${message}` : message!, variantId: outcome.variantId });
+    setTried(true);
+    if (settled.problem) return setProblem(settled.problem.field === "customer" ? null : { message: errors[settled.problem.error] });
+    const saved = await store.keep("sell", { shopId, discount: settled.discount, paid: settled.paid, customerId: settled.credit > 0 ? settled.customerId : null, lines: lines.map(({ variantId, quantity }) => ({ variantId, quantity })) }, text.done);
+    if (!saved.ok) {
+      const line = lines.find((item) => item.variantId === saved.variantId);
+      return setProblem({ message: line ? `${variantName(line.product, line.variant)}: ${saved.message}` : saved.message, variantId: saved.variantId });
     }
     setCart([]);
+    setRead(null);
     setSearch("");
-    setPayment("cash");
-    setDoneId(outcome.id);
+    setCheckout(newCheckout);
+    setTried(false);
+    setCartKey((key) => key + 1);
+    setDoneId(saved.id);
     window.scrollTo(0, 0);
   }
 
   return (
     <>
       <PageHeading title={text.title} />
+      <SaleTabs />
       {scope === ALL && (
         <div role="radiogroup" aria-label={appText.chooseShop} className="mt-5 flex flex-wrap gap-2">
           {state.shops.map((shop) => (
@@ -140,6 +171,31 @@ export function SaleScreen() {
               className="h-13 w-full rounded-full border border-foreground/45 bg-card pl-12 pr-5 text-base placeholder:text-muted-foreground"
             />
           </div>
+          <Button variant="secondary" onClick={() => setListing(true)} className="mt-3 h-12 w-full text-base sm:w-auto sm:px-6">
+            <AiMark />
+            {list.open}
+          </Button>
+          {read && (
+            <div role="status" className="mt-4 flex items-start justify-between gap-3 rounded-2xl border border-border bg-card p-4">
+              <div className="min-w-0 space-y-1.5 text-pretty">
+                {read.lines.length > 0 && <p className="font-medium">{list.added}</p>}
+                {read.short.length > 0 && (
+                  <p>
+                    {list.short} <strong className="font-semibold">{read.short.join(", ")}</strong>
+                  </p>
+                )}
+                {read.missing.length > 0 && (
+                  <p className="wrap-anywhere">
+                    {list.missing} <strong className="font-semibold">{read.missing.join(", ")}</strong>
+                  </p>
+                )}
+              </div>
+              <button type="button" aria-label={list.hide} onClick={() => setRead(null)} className={cn(roundButton, "-mr-2 -mt-2 shrink-0")}>
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {listing && <ListDialog goods={listGoods()} onRead={addList} onClose={() => setListing(false)} />}
           {goods.length === 0 && <p className="mt-6 text-muted-foreground">{appText.products.none}.</p>}
           <ul className="mt-4 divide-y divide-border border-y border-border">
             {goods.map(({ product, variant }) => {
@@ -216,24 +272,7 @@ export function SaleScreen() {
               })}
             </ul>
           )}
-          <p className="mt-4 flex items-baseline justify-between border-t-2 border-foreground pt-4">
-            <span className="font-medium">{text.total}</span>
-            <span aria-live="polite" className="font-display text-5xl leading-none tabular-nums">
-              {formatPaise(total)}
-            </span>
-          </p>
-          <p className="mt-2 text-right text-sm text-muted-foreground">{text.includes}</p>
-          <fieldset className="mt-5">
-            <legend className="font-medium">{text.payment}</legend>
-            <div className="mt-2.5 flex gap-2">
-              {(["cash", "upi"] as const).map((value) => (
-                <ChoicePill key={value} type="radio" name="payment" checked={payment === value} onChange={() => setPayment(value)} className="flex-1 justify-center">
-                  {text[value]}
-                </ChoicePill>
-              ))}
-            </div>
-            {payment === "upi" && <p className="mt-2.5 text-sm text-muted-foreground">{text.upiNote}</p>}
-          </fieldset>
+          <CheckoutPart key={cartKey} goods={goodsTotal} checkout={checkout} settled={settled} tried={tried} onChange={(part) => setCheckout((current) => ({ ...current, ...part }))} />
           <div className="mt-5 grid gap-4">
             <FormError message={problem?.message ?? null} />
             <Button disabled={lines.length === 0} onClick={finish} className="h-14 text-base">

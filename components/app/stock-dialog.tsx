@@ -8,7 +8,7 @@ import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
 import { ChoicePill, Dialog, Field, FieldError, FormError, SelectField } from "@/components/ui/field";
 import { appText } from "@/data/content";
-import { STOCK_KINDS, findVariant, recordStock, variantName, type StockKind } from "@/lib/inventory/model";
+import { STOCK_KINDS, findVariant, variantName, type StockKind } from "@/lib/inventory/model";
 import { allowsDecimals, parseQuantity } from "@/lib/inventory/quantity";
 import { stockSchema } from "@/lib/inventory/schema";
 
@@ -31,14 +31,14 @@ export function StockDialog({ variantId = "", shopId, kind = "in", onClose }: { 
   const quantity = parseQuantity(typed);
   const after = quantity === null ? null : chosenKind === "count" ? quantity : chosenKind === "in" || chosenKind === "return" ? now + quantity : now - quantity;
 
-  const submit = form.handleSubmit((values) => {
+  const submit = form.handleSubmit(async (values) => {
     setError(null);
     const target = findVariant(state.products, values.variantId);
     if (!target) return setError(errors.unknown);
     if (!allowsDecimals(target.product.unit) && values.quantity % 1000) return form.setError("quantity", { message: errors.wholeOnly }, { shouldFocus: true });
-    const problem = store.keep(recordStock(state, values, store.actor()), `${text.saved} ${variantName(target.product, target.variant)}`);
-    if (problem) setError(problem);
-    else onClose();
+    const saved = await store.keep("recordStock", values, `${text.saved} ${variantName(target.product, target.variant)}`);
+    if (saved.ok) onClose();
+    else setError(saved.message);
   });
 
   return (

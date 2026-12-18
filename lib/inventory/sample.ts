@@ -5,20 +5,20 @@ import {
   addShop, emptyState, recordStock, saveMember, saveProduct, sell,
   type Outcome, type Payment, type ProductInput, type State, type StockKind,
 } from "@/lib/inventory/model";
+import { saveCustomer, takePayment } from "@/lib/inventory/customers";
 import { gstinCheck } from "@/lib/gstin";
 import { moveOrder, payVendor, saveBill, saveOrder, saveVendor, dueDate, type BillInput, type Vendor } from "@/lib/inventory/purchases";
 import { COLOURS, newLook } from "@/lib/online/look";
 import { saveOnline } from "@/lib/online/shop";
 import { moveWebOrder, payWebOrder, placeWebOrder, type WebOrder, type WebStatus } from "@/lib/online/orders";
 import { HISTORY_DAYS, pastSales, soldBefore } from "@/lib/inventory/sample-history";
+import { savePayAccount } from "@/lib/payments";
 import { receiveTransfer, sendTransfer } from "@/lib/inventory/transfers";
 import { ONE, type Unit } from "@/lib/inventory/quantity";
 import { daysAgoKey } from "@/lib/inventory/time";
 
-/** Made-up sample business. Built with the real rules, so its stock always matches its entries. */
+/** Made-up sample business, for the tests only. Nobody sees it in the app. Built with the real rules, so its stock always matches its entries. */
 export const SAMPLE_OWNER = "Asha Sharma";
-/** Bihar. Decides between CGST with SGST, and IGST, on vendor bills. */
-export const SAMPLE_STATE_CODE = "10";
 
 type Row = [name: string, good: Good | undefined, category: string, unit: Unit, gst: number, lowAt: number, variants: [label: string, price: number, cost: number, main: number, station: number][], extra?: Partial<ProductInput>];
 
@@ -44,7 +44,7 @@ const ABOUT: Record<string, Partial<About>> = {
 };
 
 export function createSampleState(now = Date.now()): State {
-  let state = emptyState;
+  let state: State = { ...emptyState, plan: "pro", planStores: 3, planUntil: new Date(now + 20 * 86_400_000).toISOString() };
   let lastId = "";
   const keep = (outcome: Outcome) => {
     if (!outcome.ok) throw new Error(`Sample data breaks a stock rule: ${outcome.error}`);
@@ -86,7 +86,7 @@ export function createSampleState(now = Date.now()): State {
   const move = (at: string, by: string, shopId: string, kind: StockKind, variantId: string, quantity: number, reason: string) =>
     keep(recordStock(state, { variantId, shopId, kind, quantity: units(quantity), reason }, { at, by }));
   const bill = (at: string, shopId: string, payment: Payment, ...lines: [string, number][]) =>
-    keep(sell(state, { shopId, payment, lines: lines.map(([variantId, quantity]) => ({ variantId, quantity: units(quantity) })) }, { at, by: shopId === main ? "Pooja Kumari" : "Imran Ali" }));
+    keep(sell(state, { shopId, paid: payment, lines: lines.map(([variantId, quantity]) => ({ variantId, quantity: units(quantity) })) }, { at, by: shopId === main ? "Pooja Kumari" : "Imran Ali" }));
   for (const { at, shop, payment, goods, online } of past) {
     const lines = goods.map(([key, quantity]): [string, number] => [variants.get(key)!, quantity]);
     if (!online) {
@@ -129,10 +129,17 @@ export function createSampleState(now = Date.now()): State {
   paid(10, gupta, 800000, "upi");
   bought(5, bright, main, "", [], "none", 315000);
   bought(5, textiles, main, "HT/2041", [[v("Cotton shirt", "M"), 4, 59000, 5, 250], [v("Cotton shirt", "L"), 4, 59000, 5, 250]], "extra");
-  bill(ago(4), main, "cash", [v("Mustard oil, 1 L"), 6], [v("Basmati rice"), 5]);
+  const ramesh = keep(saveCustomer(state, { name: "Ramesh Yadav", phone: "+919000000031", address: "Tea stall near the school", note: "", opening: 60000 }));
+  const kavita = keep(saveCustomer(state, { name: "Kavita Devi", phone: "+919000000032", address: "Lane 5", note: "Pays on the 1st", opening: 0 }));
+  keep(saveCustomer(state, { name: "Sunil Hotel", phone: "+919000000033", address: "Behind the bus stand", note: "", opening: 0 }));
+  /** A sale with a discount, two ways of paying or credit. `cash` and `upi` are what came at once. */
+  const special = (at: string, customerId: string | null, discount: number, cash: number, upi: number, ...lines: [string, number][]) =>
+    keep(sell(state, { shopId: main, discount, paid: { cash, upi }, customerId, lines: lines.map(([variantId, quantity]) => ({ variantId, quantity: units(quantity) })) }, { at, by: "Pooja Kumari" }));
+  special(ago(4), ramesh, 0, 66000, 0, [v("Mustard oil, 1 L"), 6], [v("Basmati rice"), 5]);
   bill(ago(3), station, "upi", [v("Cotton shirt", "M"), 1], [v("Notebook, 200 pages"), 10]);
   bought(2, gupta, main, "GT-131", [[v("Basmati rice"), 25, 8800, 5]], "extra");
-  bill(ago(2), main, "cash", [v("LED bulb, 9 W"), 4], [v("Mustard oil, 1 L"), 5]);
+  special(ago(2), kavita, 2100, 0, 0, [v("LED bulb, 9 W"), 4], [v("Mustard oil, 1 L"), 5]);
+  keep(takePayment(state, { customerId: ramesh, shopId: main, amount: 80000, mode: "upi", note: "" }, { at: ago(1, 100), by: "Pooja Kumari" }));
   bought(1, bakery, main, "", [[v("Bread, 400 g"), 10, 3800, 0]], "none");
   paid(1, bakery, 38000, "cash");
   move(ago(1, 60), "Pooja Kumari", main, "damage", v("LED bulb, 9 W"), 1, "Broken in the box");
@@ -140,7 +147,7 @@ export function createSampleState(now = Date.now()): State {
   const first = keep(sendTransfer(state, { fromId: main, toId: station, note: "With Raju, by auto", lines: [{ variantId: books, quantity: units(12) }] }, { at: ago(1, 50), by: "Pooja Kumari" }));
   keep(receiveTransfer(state, first, { received: { [books]: units(11) }, loss: "lost", reason: "One got wet" }, { at: ago(1, 25), by: "Imran Ali" }));
   bill(ago(1, 20), station, "cash", [v("Toor dal"), 4.5], [v("Bath soap, pack of 4"), 2]);
-  bill(ago(1), main, "upi", [v("Water bottle", "Blue"), 2], [v("Notebook, 200 pages"), 6]);
+  special(ago(1), null, 0, 50000, 55800, [v("Water bottle", "Blue"), 2], [v("Notebook, 200 pages"), 6]);
   bill(ago(0, 170), main, "cash", [v("Basmati rice"), 2.5], [v("Mustard oil, 1 L"), 3]);
   bill(ago(0, 125), station, "upi", [v("Cotton shirt", "XL"), 1]);
   move(ago(0, 95), "Pooja Kumari", main, "count", v("Notebook, 200 pages"), 57, "Evening count");
@@ -166,5 +173,7 @@ export function createSampleState(now = Date.now()): State {
   ordered(75, { name: "Arif Khan", phone: "+919000000022", way: "delivery", address: "Danapur, near the old bridge" }, [[v("Mixed pickle, 400 g"), 2]], "rejected");
   ordered(48, { name: "Sunita Devi", phone: "+919000000023", way: "delivery", address: "12, Lane 3, behind the school, Main Market", payment: "upi", note: "Please call before you come." }, [[v("Basmati rice"), 5], [v("Bath soap, pack of 4"), 1]], "accepted", "packed");
   ordered(6, { name: "Vikash Kumar", phone: "+919000000024" }, [[v("Water bottle", "Green"), 1], [v("Notebook, 200 pages"), 4]]);
+  // "@sample" is not a real UPI address, so nobody can pay it by mistake.
+  keep(savePayAccount(state, { name: "Sharma General Store", upi: "sharmastore@sample", photo: null, shopIds: [] }));
   return state;
 }

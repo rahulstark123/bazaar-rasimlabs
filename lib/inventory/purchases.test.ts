@@ -67,7 +67,7 @@ describe("bills and stock", () => {
   });
   it("cannot cancel a bill whose goods are sold", () => {
     const { state: next, id } = must(saveBill(state, bill, actor));
-    const sold = must(sell(next, { shopId: main.id, payment: "cash", lines: [{ variantId: rice.id, quantity: stockIn(freeStock(next), next.shops, rice.id, main.id) - 1000 }] }, actor)).state;
+    const sold = must(sell(next, { shopId: main.id, paid: "cash", lines: [{ variantId: rice.id, quantity: stockIn(freeStock(next), next.shops, rice.id, main.id) - 1000 }] }, actor)).state;
     expect(cancelBill(sold, id, "Test", actor)).toMatchObject({ error: "alreadySold" });
   });
   it("takes returned goods out and lowers the balance", () => {

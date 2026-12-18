@@ -19,7 +19,7 @@ const rice = id("Basmati rice");
 const dal = id("Toor dal");
 const soap = id("Bath soap, pack of 4");
 const sale = (state: State, at: string, ...lines: [string, number][]) =>
-  must(sell(state, { shopId: main.id, payment: "cash", lines: lines.map(([variantId, quantity]) => ({ variantId, quantity: quantity * ONE })) }, { by: "Asha", at }));
+  must(sell(state, { shopId: main.id, paid: "cash", lines: lines.map(([variantId, quantity]) => ({ variantId, quantity: quantity * ONE })) }, { by: "Asha", at }));
 
 it("compares only when there are old enough sales", () => {
   expect(canCompare(base, ALL, rangeOf("month"))).toBe(true);

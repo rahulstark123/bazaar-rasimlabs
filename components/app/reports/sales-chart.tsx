@@ -95,7 +95,7 @@ export function SalesChart({ bars }: { bars: Bucket[] }) {
               <span key={bar.start} className="flex h-full flex-1 items-end justify-center px-px">
                 <span
                   className={cn("w-full max-w-6 rounded-t bg-cobalt-700 transition-opacity [print-color-adjust:exact] motion-reduce:transition-none dark:bg-cobalt-400 dark:print:bg-cobalt-700", active !== null && active !== position && "opacity-45")}
-                  style={{ height: `${(bar.sales / largest) * 100}%` }}
+                  style={{ height: `${(Math.max(bar.sales, 0) / largest) * 100}%` }}
                 />
               </span>
             ))}

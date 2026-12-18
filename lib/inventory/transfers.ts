@@ -1,4 +1,4 @@
-import { findVariant, freeStock, stockIn, variantName, type Actor, type Entry, type EntryKind, type Outcome, type Scope, type State, ALL } from "@/lib/inventory/model";
+import { findVariant, freeStock, nextNumber, stockIn, variantName, type Actor, type Entry, type EntryKind, type Outcome, type Scope, type State, ALL } from "@/lib/inventory/model";
 import { ONE, allowsDecimals } from "@/lib/inventory/quantity";
 
 /**
@@ -66,7 +66,7 @@ export function sendTransfer(state: State, { fromId, toId, note, lines: wanted }
     lines.push({ variantId, name: variantName(product, variant), quantity, received: 0 });
   }
   const id = `t${state.nextId}`;
-  const transfer: Transfer = { id, number: `T-${101 + state.transfers.length}`, fromId, toId, at: actor.at, by: actor.by, note, status: "sent", lines, loss: null, reason: "", ended: null };
+  const transfer: Transfer = { id, number: nextNumber("T", state.transfers, 101), fromId, toId, at: actor.at, by: actor.by, note, status: "sent", lines, loss: null, reason: "", ended: null };
   const next = { ...state, transfers: [transfer, ...state.transfers], nextId: state.nextId + 1 };
   return { ok: true, id, state: withEntries(next, lines.map((line) => ({ variantId: line.variantId, shopId: fromId, change: -line.quantity })), "transferOut", transfer.number, actor) };
 }

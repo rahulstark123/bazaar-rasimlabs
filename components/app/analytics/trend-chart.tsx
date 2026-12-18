@@ -24,7 +24,7 @@ export function TrendChart({ now, before, days }: { now: Bucket[]; before: Bucke
   const steps = ticks(Math.max(...now.map((bar) => bar.sales), ...(before ?? []).map((bar) => bar.sales)));
   const largest = steps[steps.length - 1];
   const x = (position: number) => (last ? (position / last) * 100 : 50);
-  const y = (bar: Bucket) => (bar.sales / largest) * 100;
+  const y = (bar: Bucket) => (Math.max(bar.sales, 0) / largest) * 100;
   const path = (bars: Bucket[]) => bars.map((bar, position) => `${position ? "L" : "M"}${x(position)} ${100 - y(bar)}`).join(" ");
   const at = Math.min(active ?? last, last);
   const every = Math.ceil(now.length / LABELS);

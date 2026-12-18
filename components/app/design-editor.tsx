@@ -3,17 +3,19 @@
 import Image from "next/image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Eye, ImagePlus, X } from "lucide-react";
+import { LineIdeas } from "@/components/app/ai/ai-parts";
 import { DesignThumbnail } from "@/components/app/design-thumbnail";
 import { ProductPicture, sectionTitle } from "@/components/app/parts";
 import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
-import { ChoicePill, Dialog, Field, FieldError, SelectField, TextAreaField } from "@/components/ui/field";
+import { ChoicePill, Dialog, Field, FieldError, FormError, SelectField, TextAreaField } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { appText, content, shopText } from "@/data/content";
 import type { Shop } from "@/lib/inventory/model";
 import { COLOURS, DESIGNS, MAX_PICKS, MESSAGE_MAX, NOTICE_MAX, PREVIEW_LOOK, PREVIEW_READY, orderCategories, type Look } from "@/lib/online/look";
-import { catalogue, saveOnline } from "@/lib/online/shop";
-import { readPhoto } from "@/lib/photo";
+import { catalogue } from "@/lib/online/shop";
+import { shopPath } from "@/lib/slug";
+import { usePhotoUpload } from "@/components/app/use-photo-upload";
 import { cn } from "@/lib/utils";
 
 const { design: text } = appText.online;
@@ -30,16 +32,14 @@ function Preview({ shop, look, className }: { shop: Shop; look: Look; className?
     window.addEventListener("message", listen);
     return () => window.removeEventListener("message", listen);
   }, [look]);
-  return <iframe ref={frame} src={`/${shop.online.slug}`} title={`${text.preview}: ${shop.name}`} loading="lazy" className={cn("block border-0 bg-background", className)} />;
+  return <iframe ref={frame} src={shopPath(shop.online)} title={`${text.preview}: ${shop.name}`} loading="lazy" className={cn("block border-0 bg-background", className)} />;
 }
 
-function PhotoField({ label, hint, photo, size, wide = false, onChange }: { label: string; hint: string; photo: string | null; size: number; wide?: boolean; onChange: (photo: string | null) => void }) {
-  const [error, setError] = useState<string>();
+function PhotoField({ label, hint, photo, kind, wide = false, onChange }: { label: string; hint: string; photo: string | null; kind: "logo" | "cover"; wide?: boolean; onChange: (photo: string | null) => void }) {
+  const { busy, error, upload } = usePhotoUpload(kind);
   async function choose(file?: File) {
-    if (!file) return;
-    const small = await readPhoto(file, size);
-    setError(small ? undefined : appText.errors.photo);
-    if (small) onChange(small);
+    const [saved] = await upload(file ? [file] : []);
+    if (saved) onChange(saved);
   }
   return (
     <div className="flex items-center gap-4">
@@ -54,13 +54,14 @@ function PhotoField({ label, hint, photo, size, wide = false, onChange }: { labe
             <input
               type="file"
               accept="image/*"
+              disabled={busy}
               className="sr-only"
               onChange={(event) => {
                 void choose(event.target.files?.[0]);
                 event.target.value = "";
               }}
             />
-            {photo ? text.change : text.add}
+            {busy ? appText.form.savingPhoto : photo ? text.change : text.add}
             <span className="sr-only"> {label}</span>
           </label>
           {photo && (
@@ -140,8 +141,8 @@ function Controls({ shop, look, change }: { shop: Shop; look: Look; change: (par
       </Section>
 
       <Section title={text.board}>
-        <PhotoField label={text.logo} hint={text.logoText} photo={look.logo} size={320} onChange={(logo) => change({ logo })} />
-        <PhotoField label={text.cover} hint={text.coverText} photo={look.cover} size={1200} wide onChange={(cover) => change({ cover })} />
+        <PhotoField label={text.logo} hint={text.logoText} photo={look.logo} kind="logo" onChange={(logo) => change({ logo })} />
+        <PhotoField label={text.cover} hint={text.coverText} photo={look.cover} kind="cover" wide onChange={(cover) => change({ cover })} />
         <div className="flex items-center justify-between gap-4">
           <span className="font-medium">{text.awning}</span>
           <Switch checked={look.awning} label={text.awning} onChange={() => change({ awning: !look.awning })} />
@@ -157,6 +158,7 @@ function Controls({ shop, look, change }: { shop: Shop; look: Look; change: (par
           </div>
         </fieldset>
         <Field id="notice" autoComplete="off" maxLength={NOTICE_MAX} label={text.notice} hint={text.noticeHint} optional value={look.notice} onChange={(event) => change({ notice: event.target.value })} />
+        <LineIdeas kind="notice" shop={shop} idea={() => look.notice} max={NOTICE_MAX} onPick={(notice) => change({ notice })} />
       </Section>
 
       {goods.length > 0 && (
@@ -226,14 +228,16 @@ function Controls({ shop, look, change }: { shop: Shop; look: Look; change: (par
 
 /** Changes one shop's design next to its real page. Customers see nothing until it is saved. */
 export function DesignEditor({ shop, onClose }: { shop: Shop; onClose: () => void }) {
-  const { state, keep } = useStore();
+  const { keep } = useStore();
   const [look, setLook] = useState(shop.online.look);
+  const [problem, setProblem] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const changed = JSON.stringify(look) !== JSON.stringify(shop.online.look);
 
-  function save() {
-    const problem = keep(saveOnline(state, shop.id, { look: { ...look, notice: look.notice.trim(), message: look.message.trim() } }), text.saved);
-    if (!problem) onClose();
+  async function save() {
+    const saved = await keep("saveOnline", { shopId: shop.id, change: { look: { ...look, notice: look.notice.trim(), message: look.message.trim() } } }, text.saved);
+    if (saved.ok) onClose();
+    else setProblem(saved.message);
   }
 
   return (
@@ -241,7 +245,10 @@ export function DesignEditor({ shop, onClose }: { shop: Shop; onClose: () => voi
       <div className="mt-6 grid items-start gap-12 lg:grid-cols-[minmax(0,1fr)_23.5rem]">
         <div className="min-w-0">
           <Controls shop={shop} look={look} change={(part) => setLook((current) => ({ ...current, ...part }))} />
-          <div className="sticky bottom-3 z-20 mt-10 flex items-center gap-2 rounded-3xl border border-border bg-card p-3 shadow-lg lg:pl-6">
+          <div className="mt-10">
+            <FormError message={problem} />
+          </div>
+          <div className="sticky bottom-3 z-20 mt-4 flex items-center gap-2 rounded-3xl border border-border bg-card p-3 shadow-lg lg:pl-6">
             <p role="status" className={cn("flex-1 text-sm max-lg:sr-only", changed ? "font-medium text-notice" : "text-muted-foreground")}>
               {changed ? text.changed : text.same}
             </p>

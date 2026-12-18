@@ -9,10 +9,11 @@ import { Quantity } from "@/components/shop/quantity";
 import { CartLink, useShop } from "@/components/shop/shop-frame";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/field";
-import { appText, shopText as text } from "@/data/content";
+import { shopText as text } from "@/data/content";
 import { formatPaise } from "@/lib/money";
 import { budgetsFor, orderCategories } from "@/lib/online/look";
-import { cheapestOf, type PublicProduct } from "@/lib/online/shop";
+import { fullShopName, cheapestOf, type PublicProduct } from "@/lib/online/shop";
+import { shopPath } from "@/lib/slug";
 import { cn } from "@/lib/utils";
 
 function ProductDialog({ product, onClose }: { product: PublicProduct; onClose: () => void }) {
@@ -88,7 +89,7 @@ function CartAside({ href }: { href: string }) {
 
 /** Search, categories, goods and the cart. The owner's design decides how the goods are laid out. */
 export function ShopScreen() {
-  const { shop, products, lines, goods } = useShop();
+  const { business, shop, products, lines, goods } = useShop();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const [budget, setBudget] = useState<number | null>(null);
@@ -97,7 +98,7 @@ export function ShopScreen() {
   const { Card, list } = CARDS[look.design];
   // Only the daily needs design has room for categories on the side.
   const rail = look.design === "daily";
-  const href = `/${shop.online.slug}/cart`;
+  const href = `${shopPath(shop.online)}/cart`;
 
   const groupOf = (product: PublicProduct) => product.category || text.other;
   const categories = orderCategories([...new Set(products.map(groupOf))], look.categories);
@@ -127,7 +128,7 @@ export function ShopScreen() {
 
   return (
     <>
-      <h1 className="sr-only">{`${appText.business}, ${shop.name}`}</h1>
+      <h1 className="sr-only">{fullShopName(business, shop.name)}</h1>
       <div className="grid items-start gap-x-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
           <div className="sticky top-0 z-20 -mx-4 bg-background px-4 py-3 sm:mx-0 sm:px-0">
@@ -135,8 +136,8 @@ export function ShopScreen() {
               <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="search"
-                aria-label={`${text.search} ${appText.business}`}
-                placeholder={`${text.search} ${appText.business}`}
+                aria-label={`${text.search} ${business}`}
+                placeholder={`${text.search} ${business}`}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 className="h-13 w-full rounded-full border border-foreground/45 bg-card pl-12 pr-5 text-base placeholder:text-muted-foreground"

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { appText, shopText } from "@/data/content";
-import { phoneSchema } from "@/lib/auth-schema";
+import { phoneSchema } from "@/lib/phone-schema";
 import { parseRupees } from "@/lib/money";
 import { isSlug } from "@/lib/slug";
 

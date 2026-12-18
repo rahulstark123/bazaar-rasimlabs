@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, ExternalLink, MessageCircle, Palette } from "lucide-react";
+import { Copy, ExternalLink, ListChecks, MessageCircle, Palette } from "lucide-react";
 import { Empty, PageHeading, ProductPicture, sectionTitle } from "@/components/app/parts";
 import { DesignThumbnail } from "@/components/app/design-thumbnail";
 import { useOpenForm } from "@/components/app/open-form";
@@ -11,17 +11,18 @@ import { Switch } from "@/components/ui/switch";
 import { appText, content, shopText } from "@/data/content";
 import { ALL, type Shop } from "@/lib/inventory/model";
 import { formatPaise } from "@/lib/money";
-import { catalogue, saveOnline, type OnlineShop } from "@/lib/online/shop";
+import { fullShopName, catalogue, type OnlineShop } from "@/lib/online/shop";
+import { shopPath } from "@/lib/slug";
 import { cn, newTab } from "@/lib/utils";
 import { whatsappLink } from "@/lib/whatsapp";
 
 const { online: text } = appText;
 
 function LinkCard({ shop }: { shop: Shop }) {
-  const { state, keep, say } = useStore();
-  const { slug, live, paused } = shop.online;
-  const link = `${window.location.origin}/${slug}`;
-  const set = (change: Partial<OnlineShop>, notice: string) => keep(saveOnline(state, shop.id, change), notice);
+  const { business, keepOrSay, say } = useStore();
+  const { live, paused } = shop.online;
+  const link = `${window.location.origin}${shopPath(shop.online)}`;
+  const set = (change: Partial<OnlineShop>, notice: string) => keepOrSay("saveOnline", { shopId: shop.id, change }, notice);
 
   async function copy() {
     try {
@@ -49,7 +50,7 @@ function LinkCard({ shop }: { shop: Shop }) {
       <p className="wrap-anywhere mt-1 select-all font-display text-3xl leading-tight text-brand sm:text-4xl">{link.replace(/^https?:\/\//, "")}</p>
       <div className="mt-6 grid gap-3 sm:flex sm:flex-wrap">
         <Button asChild className="h-13 px-6 text-base">
-          <a href={whatsappLink("", `${shop.online.look.message || `${appText.business}, ${shop.name}. ${text.shareText}`} ${link}`)} {...newTab}>
+          <a href={whatsappLink("", `${shop.online.look.message || `${fullShopName(business, shop.name)}. ${text.shareText}`} ${link}`)} {...newTab}>
             <MessageCircle aria-hidden="true" />
             {text.share}
           </a>
@@ -59,13 +60,12 @@ function LinkCard({ shop }: { shop: Shop }) {
           {text.copy}
         </Button>
         <Button asChild variant="outline" className="h-13 px-6 text-base">
-          <a href={`/${slug}`} {...newTab}>
+          <a href={shopPath(shop.online)} {...newTab}>
             <ExternalLink aria-hidden="true" />
             {text.look}
           </a>
         </Button>
       </div>
-      <p className="mt-4 text-sm text-muted-foreground">{text.here}</p>
       <div className="mt-6 flex items-center justify-between gap-5 border-t border-foreground/15 pt-5">
         <div>
           <p className="text-lg font-medium">{text.orders}</p>
@@ -96,43 +96,49 @@ function DesignLink({ shop }: { shop: Shop }) {
   );
 }
 
-function GoodsList({ shop }: { shop: Shop }) {
-  const { state, free, keep } = useStore();
-  const { hidden } = shop.online;
+const PICTURES = 5;
+
+/** How many goods are on the page, and the way to change it. */
+function GoodsSummary({ shop }: { shop: Shop }) {
+  const { state, free } = useStore();
+  const openForm = useOpenForm();
   const goods = catalogue(state, free, { ...shop, online: { ...shop.online, hidden: [] } });
+  const active = goods.filter((product) => !shop.online.hidden.includes(product.id));
+  const inactive = goods.filter((product) => shop.online.hidden.includes(product.id));
   return (
     <section>
       <h2 className={sectionTitle}>{text.goods}</h2>
-      <p className="mt-1 text-muted-foreground">
+      <p className="mt-1 text-pretty text-muted-foreground">
         {text.goodsText} {text.never}
       </p>
       {goods.length === 0 ? (
         <p className="mt-5 font-medium">{text.noGoods}</p>
       ) : (
-        <>
-          <p className="mt-4 font-semibold tabular-nums">
-            {goods.filter((product) => !hidden.includes(product.id)).length} / {goods.length} {text.goodsCount}
+        <div className="mt-4 rounded-3xl border border-border bg-card p-5 sm:p-6">
+          <p className="flex items-baseline gap-2.5">
+            <span className="font-display text-5xl leading-none">{active.length}</span>
+            <span className="text-muted-foreground">{text.listing.of.replace("{total}", String(goods.length))}</span>
           </p>
-          <ul className="mt-2 divide-y divide-border border-y border-border">
-            {goods.map((product) => {
-              const shown = !hidden.includes(product.id);
-              return (
-                <li key={product.id} className="flex items-center gap-4 py-2.5">
-                  <ProductPicture product={product} className={cn("size-11 text-xl", !shown && "opacity-50")} />
-                  <div className="min-w-0 flex-1">
-                    <p className={cn("font-medium", !shown && "text-muted-foreground")}>{product.name}</p>
-                    {product.soldOut && <p className="text-sm text-muted-foreground">{text.soldOut}</p>}
-                  </div>
-                  <Switch
-                    checked={shown}
-                    label={product.name}
-                    onChange={() => keep(saveOnline(state, shop.id, { hidden: shown ? [...hidden, product.id] : hidden.filter((id) => id !== product.id) }), `${product.name} ${shown ? text.hidden : text.shown}`)}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        </>
+          {active.length > 0 && (
+            <div className="mt-5 flex items-center -space-x-2">
+              {active.slice(0, PICTURES).map((product) => (
+                <ProductPicture key={product.id} product={product} className="border-2 border-card" />
+              ))}
+              {active.length > PICTURES && <span className="pl-5 text-sm text-muted-foreground">+{active.length - PICTURES}</span>}
+            </div>
+          )}
+          {inactive.length > 0 && (
+            <p className="mt-4 text-pretty text-sm">
+              <span className="text-muted-foreground">{text.listing.filters.inactive}: </span>
+              {inactive.slice(0, PICTURES).map((product) => product.name).join("; ")}
+              {inactive.length > PICTURES && ` +${inactive.length - PICTURES}`}
+            </p>
+          )}
+          <Button onClick={() => openForm({ kind: "goods", shopId: shop.id })} className="mt-5 h-13 px-6 text-base">
+            <ListChecks aria-hidden="true" />
+            {text.listing.open}
+          </Button>
+        </div>
       )}
     </section>
   );
@@ -140,9 +146,9 @@ function GoodsList({ shop }: { shop: Shop }) {
 
 function Details({ shop }: { shop: Shop }) {
   const openForm = useOpenForm();
-  const { slug, tagline, hours, address, phone, pickup, delivery, area, fee, freeFrom, minimum } = shop.online;
+  const { tagline, hours, address, phone, pickup, delivery, area, fee, freeFrom, minimum } = shop.online;
   const rows: [string, string][] = [
-    [text.slug, slug],
+    [text.pageLink, shopPath(shop.online)],
     [text.tagline, tagline],
     [text.hours, hours],
     [text.address, address],
@@ -179,7 +185,7 @@ function Details({ shop }: { shop: Shop }) {
 }
 
 export function OnlineScreen() {
-  const { state, scope, shopId, setScope, keep } = useStore();
+  const { state, scope, shopId, setScope, keepOrSay } = useStore();
   const shop = state.shops.find((item) => item.id === shopId);
   if (!shop) return <Empty title={appText.shops.noOne}>{text.lead}</Empty>;
   return (
@@ -198,11 +204,11 @@ export function OnlineScreen() {
         <LinkCard shop={shop} />
         <DesignLink shop={shop} />
         <div className="mt-14 grid gap-14 lg:grid-cols-2 lg:gap-16">
-          <GoodsList shop={shop} />
+          <GoodsSummary shop={shop} />
           <Details shop={shop} />
         </div>
         {shop.online.live && (
-          <Button variant="outline" className="mt-14" onClick={() => keep(saveOnline(state, shop.id, { live: false }), text.closed)}>
+          <Button variant="outline" className="mt-14" onClick={() => keepOrSay("saveOnline", { shopId: shop.id, change: { live: false } }, text.closed)}>
             {text.close}
           </Button>
         )}

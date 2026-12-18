@@ -45,3 +45,6 @@ next-env.d.ts
 
 # Claude Code, only for this computer
 .claude/settings.local.json
+
+# Prisma
+/generated/

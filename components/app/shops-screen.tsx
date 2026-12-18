@@ -1,48 +1,32 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { PageHeading } from "@/components/app/parts";
+import { DeleteShop, ShopForm } from "@/components/app/shop-dialogs";
 import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
-import { Dialog, Field } from "@/components/ui/field";
+import { Dialog, DialogCancel } from "@/components/ui/field";
 import { appText } from "@/data/content";
-import { addShop, lowStock, salesOn } from "@/lib/inventory/model";
+import { lowStock, salesOn, type Shop } from "@/lib/inventory/model";
 import { lineTotal } from "@/lib/inventory/quantity";
-import { shopSchema } from "@/lib/inventory/schema";
 import { daysAgoKey } from "@/lib/inventory/time";
 import { formatPaise } from "@/lib/money";
+import { currentPlan } from "@/lib/plans";
 
-const { shops: text } = appText;
-
-function AddShop({ onClose }: { onClose: () => void }) {
-  const { state, keep } = useStore();
-  const { register, handleSubmit, formState } = useForm({ resolver: zodResolver(shopSchema), defaultValues: { name: "", city: "" } });
-  const submit = handleSubmit((values) => {
-    keep(addShop(state, values), `${values.name} ${text.added}`);
-    onClose();
-  });
-  return (
-    <Dialog title={text.add} onClose={onClose}>
-      <form noValidate onSubmit={submit} className="mt-6 grid gap-5">
-        <Field id="new-shop-name" autoComplete="off" maxLength={60} label={text.name} error={formState.errors.name?.message} {...register("name")} />
-        <Field id="new-shop-city" autoComplete="address-level2" maxLength={60} label={text.city} error={formState.errors.city?.message} {...register("city")} />
-        <Button type="submit" className="h-13 text-base">
-          {text.save}
-        </Button>
-      </form>
-    </Dialog>
-  );
-}
+const { shops: text, plan } = appText;
 
 export function ShopsScreen() {
   const { state, index, scope, setScope, stock } = useStore();
   const router = useRouter();
-  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Shop | "new" | null>(null);
+  const [deleting, setDeleting] = useState<Shop | null>(null);
+  const [full, setFull] = useState(false);
   const today = daysAgoKey(0);
+  const { plan: current, stores: room } = currentPlan(state);
+  const isFull = state.shops.length >= room;
 
   return (
     <>
@@ -50,13 +34,19 @@ export function ShopsScreen() {
         title={text.title}
         lead={text.lead}
         action={
-          <Button onClick={() => setAdding(true)} className="h-13 px-6 text-base">
+          <Button onClick={() => (isFull ? setFull(true) : setEditing("new"))} className="h-13 px-6 text-base">
             <Plus aria-hidden="true" />
             {text.add}
           </Button>
         }
       />
-      <ul className="mt-10 divide-y divide-border border-y border-border">
+      <p className="mt-4 tabular-nums">
+        {plan.full.used.replace("{used}", String(state.shops.length)).replace("{total}", String(room))}.{" "}
+        <Link href="/dashboard/settings/plan" className="link inline-flex min-h-11 items-center font-semibold text-brand">
+          {plan.full.go}
+        </Link>
+      </p>
+      <ul className="mt-6 divide-y divide-border border-y border-border">
         {state.shops.map((shop) => {
           const value = state.products.reduce((sum, product) => sum + product.variants.reduce((part, variant) => part + lineTotal(variant.cost ?? 0, stock(variant.id, shop.id)), 0), 0);
           const low = lowStock(state, index, shop.id).length;
@@ -105,11 +95,35 @@ export function ShopsScreen() {
                   </div>
                 ))}
               </dl>
+              <div className="-ml-4 mt-4 flex gap-1">
+                <Button variant="ghost" onClick={() => setEditing(shop)} className="px-4">
+                  <Pencil aria-hidden="true" />
+                  {text.edit}
+                  <span className="sr-only">: {shop.name}</span>
+                </Button>
+                <Button variant="ghost" onClick={() => setDeleting(shop)} className="px-4 text-red-700 hover:text-red-800 dark:text-red-300 dark:hover:text-red-200">
+                  <Trash2 aria-hidden="true" />
+                  {text.delete}
+                  <span className="sr-only">: {shop.name}</span>
+                </Button>
+              </div>
             </li>
           );
         })}
       </ul>
-      {adding && <AddShop onClose={() => setAdding(false)} />}
+      {full && (
+        <Dialog title={plan.full.title} onClose={() => setFull(false)}>
+          <p className="mt-3 text-pretty text-muted-foreground">{current === "free" ? plan.full.free : plan.full.paid.replace("{total}", `${room} ${room === 1 ? plan.store : plan.stores}`)}</p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Button asChild className="h-13 flex-1 text-base">
+              <Link href="/dashboard/settings/plan">{current === "free" ? plan.full.go : plan.full.add}</Link>
+            </Button>
+            <DialogCancel />
+          </div>
+        </Dialog>
+      )}
+      {editing && <ShopForm shop={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} />}
+      {deleting && <DeleteShop shop={deleting} onClose={() => setDeleting(null)} />}
     </>
   );
 }

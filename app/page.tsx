@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { DesignPicker } from "@/components/design-picker";
 import { Features } from "@/components/features";
 import { Hero } from "@/components/hero";
+import { PlanColumns } from "@/components/plan-columns";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { StockDemo } from "@/components/stock-demo";
@@ -76,12 +77,13 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section id="price" className={`${container} grid gap-x-20 gap-y-8 py-24 sm:py-32 lg:grid-cols-[1.2fr_1fr] lg:items-end`}>
-          <div>
-            <h2 className={h2}>{price.title}</h2>
-            <p className="mt-5 max-w-xl text-pretty text-lg leading-relaxed text-muted-foreground">{price.text}</p>
+        <section id="price" className={`${container} py-24 sm:py-32`}>
+          <h2 className={h2}>{price.title}</h2>
+          <p className="mt-5 max-w-2xl text-pretty text-lg leading-relaxed text-muted-foreground">{price.text}</p>
+          <div className="mt-12 sm:mt-16">
+            <PlanColumns strong="pro" />
           </div>
-          <ul className="divide-y divide-border border-y border-border text-lg font-medium">
+          <ul className="mt-10 grid border-y border-border font-medium max-sm:divide-y max-sm:divide-border sm:grid-cols-3 sm:text-center sm:text-lg">
             {price.points.map((point) => (
               <li key={point} className="py-4">
                 {point}

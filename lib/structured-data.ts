@@ -1,9 +1,10 @@
 import { LANG, content } from "@/data/content";
+import { PLANS, PLAN_IDS } from "@/lib/plans";
 import { PARENT, SITE } from "@/lib/site";
 
 const ORGANIZATION = { "@id": `${PARENT.url}/#organization` };
 
-/** No price, rating or review here: Bazaar has none yet, and search data must match the page. */
+/** No rating or review here: Bazaar has none yet, and search data must match the page. */
 export const landingJsonLd = {
   "@context": "https://schema.org",
   "@graph": [
@@ -18,6 +19,7 @@ export const landingJsonLd = {
       applicationCategory: "BusinessApplication",
       operatingSystem: "Web",
       publisher: ORGANIZATION,
+      offers: PLAN_IDS.map((id) => ({ "@type": "Offer", name: content.plans.items[id].name, price: PLANS[id].price / 100, priceCurrency: "INR", description: PLANS[id].price ? content.plans.month : content.plans.forever })),
     },
     {
       "@type": "FAQPage",

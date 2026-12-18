@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowLeftRight, ChevronRight, Plus, ReceiptText, ShoppingBag, Truck } from "lucide-react";
+import { Tips } from "@/components/app/ai/tips";
 import { EntryList } from "@/components/app/entry-list";
 import { LowBadge, ProductPicture, amount, sectionTitle } from "@/components/app/parts";
 import { StockDialog } from "@/components/app/stock-dialog";
@@ -13,6 +14,7 @@ import { DueBadge, paths } from "@/components/app/vendors/vendor-parts";
 import { Button } from "@/components/ui/button";
 import { appText } from "@/data/content";
 import { ALL, bestSellers, expiringSoon, lowStock, salesOn, stockIn, variantName, type StockRow } from "@/lib/inventory/model";
+import { moneyToCollect } from "@/lib/inventory/customers";
 import { onTheWay } from "@/lib/inventory/transfers";
 import { allDues } from "@/lib/inventory/purchases";
 import { daysAgoKey } from "@/lib/inventory/time";
@@ -50,6 +52,7 @@ export function HomeScreen() {
       .filter((item) => item.quantity > product.lowAt)
       .sort((a, b) => b.quantity - a.quantity)[0];
   const best = bestSellers(state, scope, daysAgoKey(6));
+  const collect = moneyToCollect(state);
   const recent = state.entries.filter((entry) => scope === ALL || entry.shopId === scope).slice(0, RECENT);
 
   return (
@@ -61,10 +64,11 @@ export function HomeScreen() {
           <p className="mt-3 tabular-nums text-muted-foreground">
             {today.count ? `${today.count} ${today.count === 1 ? text.bill : text.bills}.` : text.noSales} {text.yesterday} {formatPaise(yesterday.total)}.
           </p>
-          <p className="flex gap-6">
+          <p className="flex flex-wrap gap-x-6 tabular-nums">
             {[
               ["/dashboard/analytics", appText.analytics.see],
               ["/dashboard/reports", appText.reports.see],
+              ...(collect.total > 0 ? [["/dashboard/customers", `${appText.customers.toCollect} ${formatPaise(collect.total)}`]] : []),
             ].map(([href, label]) => (
               <Link key={href} href={href} className="inline-flex min-h-11 items-center font-medium text-brand underline-offset-4 hover:underline">
                 {label}
@@ -86,7 +90,11 @@ export function HomeScreen() {
         </div>
       </div>
 
-      <section className="mt-12 rounded-3xl bg-cobalt-50 p-5 sm:p-8 dark:bg-card">
+      <div className="mt-12">
+        <Tips key={scope} />
+      </div>
+
+      <section className="mt-6 rounded-3xl bg-cobalt-50 p-5 sm:p-8 dark:bg-card">
         <h2 className={sectionTitle}>{text.attention}</h2>
         {waiting.length + arriving.length + low.length + expiring.length + bills.length === 0 ? (
           <p className="mt-3 text-muted-foreground">{text.attentionClear}</p>
@@ -225,7 +233,7 @@ export function HomeScreen() {
           <div className="mt-3 border-t border-border">
             <EntryList entries={recent} product />
           </div>
-          <Link href="/dashboard/stock" className="inline-flex min-h-11 items-center font-medium text-brand underline-offset-4 hover:underline">
+          <Link href="/dashboard/stock/changes" className="inline-flex min-h-11 items-center font-medium text-brand underline-offset-4 hover:underline">
             {text.allChanges}
           </Link>
         </section>

@@ -5,13 +5,14 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
+import { WriteProduct } from "@/components/app/ai/write-product";
 import { PhotoList } from "@/components/app/photo-list";
 import { ProductAbout } from "@/components/app/product-about";
 import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogCancel, Field, FormError, SelectField } from "@/components/ui/field";
 import { appText } from "@/data/content";
-import { newAbout, saveProduct, type Product } from "@/lib/inventory/model";
+import { newAbout, type Product } from "@/lib/inventory/model";
 import { UNITS, formatQuantity } from "@/lib/inventory/quantity";
 import { GST_RATES, productSchema } from "@/lib/inventory/schema";
 import { paiseToInput } from "@/lib/money";
@@ -53,6 +54,7 @@ function PanelButton({ open, onClick, controls, title, hint }: { open: boolean; 
 export function ProductForm({ product, onClose }: { product?: Product; onClose: () => void }) {
   const store = useStore();
   const [photos, setPhotos] = useState(product?.photos ?? []);
+  const [savingPhotos, setSavingPhotos] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -64,12 +66,11 @@ export function ProductForm({ product, onClose }: { product?: Product; onClose: 
   const shop = store.state.shops.find((item) => item.id === store.shopId);
 
   const submit = form.handleSubmit(
-    ({ gst, expiry, ...values }) => {
+    async ({ gst, expiry, ...values }) => {
       setError(null);
-      const outcome = saveProduct(store.state, { ...values, gst: Number(gst), expiry: expiry || null, good: product?.good, photos }, store.shopId, store.actor(), product?.id);
-      const problem = store.keep(outcome, `${values.name} ${text.saved}`);
-      if (problem) return setError(problem);
-      onClose();
+      const saved = await store.keep("saveProduct", { productId: product?.id, shopId: store.shopId, product: { ...values, gst: Number(gst), expiry: expiry || null, photos } }, `${values.name} ${text.saved}`);
+      if (saved.ok) onClose();
+      else setError(saved.message);
     },
     (found) => {
       if (found.about) setAboutOpen(true);
@@ -90,7 +91,7 @@ export function ProductForm({ product, onClose }: { product?: Product; onClose: 
   return (
     <Dialog size="medium" guard title={product ? text.editTitle : text.addTitle} lead={product ? text.quantityNote : text.lead} onClose={onClose}>
       <form noValidate onSubmit={submit} className="mt-6 grid gap-6">
-        <PhotoList photos={photos} onChange={setPhotos} />
+        <PhotoList photos={photos} onChange={setPhotos} onBusy={setSavingPhotos} />
         <div className="grid gap-x-4 gap-y-5 sm:grid-cols-[minmax(0,1fr)_12rem]">
           <Field id="product-name" autoComplete="off" maxLength={100} label={text.name} error={problems.name?.message} {...form.register("name")} />
           <SelectField id="unit" label={text.unit} {...form.register("unit")}>
@@ -101,6 +102,8 @@ export function ProductForm({ product, onClose }: { product?: Product; onClose: 
             ))}
           </SelectField>
         </div>
+
+        <WriteProduct form={form} onWritten={() => setAboutOpen(true)} />
 
         {fields.map((field, index) => {
           const wrong = problems.variants?.[index];
@@ -186,7 +189,7 @@ export function ProductForm({ product, onClose }: { product?: Product; onClose: 
 
         <FormError message={error} />
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" className="h-13 flex-1 text-base sm:flex-none sm:px-10">
+          <Button type="submit" disabled={savingPhotos} className="h-13 flex-1 text-base sm:flex-none sm:px-10">
             {product ? text.saveChanges : text.save}
           </Button>
           <DialogCancel />

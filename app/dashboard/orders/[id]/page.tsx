@@ -4,7 +4,7 @@ import { appText } from "@/data/content";
 
 export const metadata: Metadata = { title: appText.webOrders.one };
 
-// The sample business opens in the browser only, so there is no server render to check. Remove when a backend is added.
+// The whole business comes with the layout, after the login is checked, so there is nothing to show before that.
 export const instant = false;
 
 export default function Page() {

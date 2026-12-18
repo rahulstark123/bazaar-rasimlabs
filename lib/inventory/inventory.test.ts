@@ -65,16 +65,16 @@ describe("stock ledger", () => {
 describe("counter sale", () => {
   it("saves all lines or none, even when one item is split over two lines", () => {
     const have = stock(state, bulb.id, main.id);
-    const over = sell(state, { shopId: main.id, payment: "cash", lines: [{ variantId: rice.id, quantity: 1000 }, { variantId: bulb.id, quantity: have }, { variantId: bulb.id, quantity: 1000 }] }, actor);
+    const over = sell(state, { shopId: main.id, paid: "cash", lines: [{ variantId: rice.id, quantity: 1000 }, { variantId: bulb.id, quantity: have }, { variantId: bulb.id, quantity: 1000 }] }, actor);
     expect(over).toMatchObject({ ok: false, error: "notEnough", variantId: bulb.id });
   });
   it("uses the product price and lowers stock", () => {
-    const next = must(sell(state, { shopId: main.id, payment: "upi", lines: [{ variantId: rice.id, quantity: 1500 }] }, actor));
+    const next = must(sell(state, { shopId: main.id, paid: "upi", lines: [{ variantId: rice.id, quantity: 1500 }] }, actor));
     expect(next.sales[0].total).toBe(16500);
     expect(stock(next, rice.id, main.id)).toBe(stock(state, rice.id, main.id) - 1500);
   });
   it("rejects an empty bill", () => {
-    expect(sell(state, { shopId: main.id, payment: "cash", lines: [] }, actor)).toMatchObject({ ok: false, error: "emptySale" });
+    expect(sell(state, { shopId: main.id, paid: "cash", lines: [] }, actor)).toMatchObject({ ok: false, error: "emptySale" });
   });
 });
 

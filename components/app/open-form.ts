@@ -4,14 +4,17 @@ import { createContext, useContext } from "react";
 import type { SendStart } from "@/components/app/transfers/send-form";
 import type { PurchaseMode } from "@/lib/inventory/purchase-schema";
 
-/** Every add and edit form of the owner app. They open over the page the owner is on, never as a page. */
+/** Every add and edit form of the owner app, and the questions for AI. They open over the page the owner is on, never as a page. */
 export type OpenForm =
   | { kind: "product"; id?: string }
   | { kind: "vendor"; id?: string }
+  | { kind: "customer"; id?: string }
   | { kind: "purchase"; mode: PurchaseMode; vendorId?: string; orderId?: string }
   | ({ kind: "send" } & SendStart)
   | { kind: "receive"; transferId: string }
-  | { kind: "design" | "details"; shopId: string };
+  | { kind: "payAccount"; id?: string }
+  | { kind: "bank" | "payLink" | "ask" }
+  | { kind: "design" | "details" | "goods"; shopId: string };
 
 export const OpenFormContext = createContext<((form: OpenForm) => void) | null>(null);
 

@@ -1,0 +1,481 @@
+// Bazaar's database.
+//
+// THE RULE FOR EVERY TABLE: it has `wid Int`, the number of the workspace (one business) it belongs to,
+// an index that starts with `wid`, and every query filters by it. The wid always comes from the logged-in
+// person (lib/server/member.ts), never from the browser.
+// Every new table also needs row level security in its migration. See the first migration.
+//
+// Business tables (everything after Member) have the key (wid, id). The id is a letter and a number that grows
+// inside one workspace, such as p12, so two businesses can both have a p12. Their columns have the same names as
+// the types in lib/inventory, and lib/server/tables.ts lists them: change both together.
+// Money is whole paise (BigInt). Quantities are whole thousandths (Int). Times are UTC.
+
+generator client {
+  provider   = "prisma-client"
+  output     = "../generated/prisma"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  owner
+  manager
+  staff
+}
+
+/// One business. A new one is made with each signup.
+model Workspace {
+  wid          Int            @id @default(autoincrement())
+  /// Empty until the owner names the first shop.
+  name         String         @default("")
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+  /// The number for the next new row of this business.
+  nextId       Int            @default(1)
+  /// Goes up with every change, so an open screen can ask "anything new?".
+  version      Int            @default(0)
+  /// free, pro or max. See lib/plans.ts.
+  plan         String         @default("free")
+  /// How many stores were paid for, and until when. After that it is the Free plan again.
+  planStores   Int            @default(1)
+  planUntil    DateTime?      @db.Timestamptz(3)
+  /// AI answers on one day in India, as 2026-12-18.
+  /// Where times and days are shown. The owner can change it from the clock.
+  timeZone     String         @default("Asia/Kolkata")
+  aiDay        String         @default("")
+  aiUses       Int            @default(0)
+  /// How customers pay: bank account, payment link, and what is shown online and on bills. Null until something is saved.
+  pay          Json?
+  members      Member[]
+  shops        Shop[]
+  products     Product[]
+  customers    Customer[]
+  vendors      Vendor[]
+  staff        Staff[]
+  accounts     PayAccount[]
+  requests     SavedRequest[]
+  planPayments PlanPayment[]
+
+  @@map("workspaces")
+}
+
+/// A person who can log in. The password is kept by Supabase, never here.
+model Member {
+  id              Int       @id @default(autoincrement())
+  wid             Int
+  /// The id in Supabase's auth.users.
+  userId          String    @unique @db.Uuid
+  role            Role      @default(owner)
+  name            String
+  email           String    @unique
+  /// Like +919876543210. Also used to log in, so no two people can have the same one.
+  phone           String?   @unique
+  termsAcceptedAt DateTime? @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  workspace       Workspace @relation(fields: [wid], references: [wid], onDelete: Cascade)
+
+  @@index([wid])
+  @@map("members")
+}
+
+model Shop {
+  wid       Int
+  id        String
+  name      String
+  /// What is sold, such as kirana. The values are in lib/auth-schema.ts.
+  type      String   @default("")
+  /// The owner's own words when `type` is other.
+  otherType String?
+  /// Two letters, such as IN.
+  country   String   @default("IN") @db.Char(2)
+  state     String   @default("")
+  city      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  // The online shop. The columns are OnlineShop in lib/online/shop.ts.
+  /// Six letters and digits that make the online address the only one: bazaar.rasimlabs.store/k7m2qx/sharma-store. Never changes.
+  code     String   @unique
+  /// The end of the address, made from the name. Other shops can have the same.
+  slug     String
+  live     Boolean  @default(false)
+  paused   Boolean  @default(false)
+  tagline  String   @default("")
+  hours    String   @default("")
+  address  String   @default("")
+  phone    String   @default("")
+  pickup   Boolean  @default(true)
+  delivery Boolean  @default(false)
+  area     String   @default("")
+  fee      BigInt   @default(0)
+  freeFrom BigInt?
+  minimum  BigInt   @default(0)
+  /// Products kept off the page.
+  hidden   String[] @default([])
+  /// Colours, photos and order of the page. Null means the usual look.
+  look     Json?
+
+  workspace        Workspace         @relation(fields: [wid], references: [wid], onDelete: Cascade)
+  entries          StockEntry[]
+  sales            Sale[]
+  customerPayments CustomerPayment[]
+  webOrders        WebOrder[]
+  orders           PurchaseOrder[]
+  bills            PurchaseBill[]
+  sent             Transfer[]        @relation("from")
+  coming           Transfer[]        @relation("to")
+
+  @@id([wid, id])
+  @@map("shops")
+}
+
+model Product {
+  wid       Int
+  id        String
+  name      String
+  category  String
+  brand     String
+  unit      String
+  gst       Int
+  hsn       String
+  photos    String[]
+  about     Json
+  lowAt     Int
+  batch     String
+  expiry    DateTime? @db.Date
+  workspace Workspace @relation(fields: [wid], references: [wid], onDelete: Cascade)
+  variants  Variant[]
+
+  @@id([wid, id])
+  @@map("products")
+}
+
+/// A size or colour. A product without options has one variant with an empty label.
+model Variant {
+  wid       Int
+  id        String
+  productId String
+  /// Its place in the product's list.
+  position  Int
+  label     String
+  sku       String
+  barcode   String
+  mrp       BigInt?
+  price     BigInt
+  /// What the owner paid. Never sent to a shop's public page.
+  cost      BigInt?
+  product   Product      @relation(fields: [wid, productId], references: [wid, id], onDelete: Cascade)
+  entries   StockEntry[]
+
+  @@id([wid, id])
+  @@index([wid, productId])
+  @@map("variants")
+}
+
+/// The stock ledger. Rows are only added. The stock is the sum of `change`.
+model StockEntry {
+  wid       Int
+  id        String
+  at        DateTime @db.Timestamptz(3)
+  by        String
+  shopId    String
+  variantId String
+  kind      String
+  change    Int
+  reason    String
+  shop      Shop     @relation(fields: [wid, shopId], references: [wid, id], onDelete: Cascade)
+  variant   Variant  @relation(fields: [wid, variantId], references: [wid, id], onDelete: Cascade)
+
+  @@id([wid, id])
+  @@index([wid, variantId, shopId])
+  @@index([wid, shopId])
+  @@map("stock_entries")
+}
+
+/// Counter bills, finished online orders, and returns (with minus signs).
+model Sale {
+  wid        Int
+  id         String
+  number     String
+  at         DateTime  @db.Timestamptz(3)
+  by         String
+  shopId     String
+  /// Name, price, cost and discount as they were on that day.
+  lines      Json
+  discount   BigInt
+  fee        BigInt
+  total      BigInt
+  /// { cash, upi } in paise. The rest of the total is on credit.
+  paid       Json
+  customerId String?
+  orderId    String?
+  returnOf   String?
+  cancelled  Json?
+  reason     String
+  shop       Shop      @relation(fields: [wid, shopId], references: [wid, id], onDelete: Cascade)
+  customer   Customer? @relation(fields: [wid, customerId], references: [wid, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([wid, id])
+  @@index([wid, at])
+  @@index([wid, shopId])
+  @@index([wid, customerId])
+  @@index([wid, returnOf])
+  @@map("sales")
+}
+
+/// People who pay later.
+model Customer {
+  wid       Int
+  id        String
+  name      String
+  phone     String
+  address   String
+  note      String
+  opening   BigInt
+  workspace Workspace         @relation(fields: [wid], references: [wid], onDelete: Cascade)
+  sales     Sale[]
+  payments  CustomerPayment[]
+
+  @@id([wid, id])
+  @@map("customers")
+}
+
+model CustomerPayment {
+  wid        Int
+  id         String
+  customerId String
+  shopId     String
+  at         DateTime @db.Timestamptz(3)
+  by         String
+  amount     BigInt
+  mode       String
+  note       String
+  cancelled  Json?
+  shop       Shop     @relation(fields: [wid, shopId], references: [wid, id], onDelete: Cascade)
+  customer   Customer @relation(fields: [wid, customerId], references: [wid, id], onDelete: Cascade)
+
+  @@id([wid, id])
+  @@index([wid, customerId])
+  @@index([wid, shopId])
+  @@map("customer_payments")
+}
+
+/// Orders customers place on a shop's page.
+model WebOrder {
+  wid     Int
+  id      String
+  /// The secret end of the customer's order page. Only the person who ordered has it.
+  token   String   @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  number  String
+  shopId  String
+  at      DateTime @db.Timestamptz(3)
+  way     String
+  name    String
+  phone   String
+  address String
+  note    String
+  payment String
+  paid    Boolean
+  lines   Json
+  fee     BigInt
+  total   BigInt
+  status  String
+  reason  String
+  steps   Json
+  shop    Shop     @relation(fields: [wid, shopId], references: [wid, id], onDelete: Cascade)
+
+  @@id([wid, id])
+  @@index([wid, shopId])
+  @@index([wid, status])
+  @@map("web_orders")
+}
+
+/// Goods sent from one shop to another.
+model Transfer {
+  wid    Int
+  id     String
+  number String
+  fromId String
+  toId   String
+  at     DateTime @db.Timestamptz(3)
+  by     String
+  note   String
+  status String
+  lines  Json
+  loss   String?
+  reason String
+  ended  Json?
+  from   Shop     @relation("from", fields: [wid, fromId], references: [wid, id], onDelete: Cascade)
+  to     Shop     @relation("to", fields: [wid, toId], references: [wid, id], onDelete: Cascade)
+
+  @@id([wid, id])
+  @@index([wid, fromId])
+  @@index([wid, toId])
+  @@map("transfers")
+}
+
+model Vendor {
+  wid        Int
+  id         String
+  name       String
+  contact    String
+  phone      String
+  gstin      String
+  address    String
+  city       String
+  productIds String[]
+  termDays   Int
+  opening    BigInt
+  upi        String
+  account    String
+  ifsc       String
+  note       String
+  workspace  Workspace       @relation(fields: [wid], references: [wid], onDelete: Cascade)
+  orders     PurchaseOrder[]
+  bills      PurchaseBill[]
+  payments   VendorPayment[]
+
+  @@id([wid, id])
+  @@map("vendors")
+}
+
+/// Orders sent to vendors.
+model PurchaseOrder {
+  wid      Int
+  id       String
+  number   String
+  vendorId String
+  shopId   String
+  at       DateTime  @db.Timestamptz(3)
+  by       String
+  expected DateTime? @db.Date
+  note     String
+  lines    Json
+  stage    String
+  reason   String
+  shop     Shop      @relation(fields: [wid, shopId], references: [wid, id], onDelete: Cascade)
+  vendor   Vendor    @relation(fields: [wid, vendorId], references: [wid, id], onDelete: Cascade)
+
+  @@id([wid, id])
+  @@index([wid, vendorId])
+  @@index([wid, shopId])
+  @@map("purchase_orders")
+}
+
+/// Bills from vendors, and goods returned to them.
+model PurchaseBill {
+  wid       Int
+  id        String
+  kind      String
+  number    String
+  vendorId  String
+  shopId    String
+  orderId   String?
+  date      DateTime @db.Date
+  due       DateTime @db.Date
+  at        DateTime @db.Timestamptz(3)
+  by        String
+  gstMode   String
+  lines     Json
+  charges   BigInt
+  discount  BigInt
+  roundOff  BigInt
+  total     BigInt
+  photo     String?
+  note      String
+  cancelled Json?
+  shop      Shop     @relation(fields: [wid, shopId], references: [wid, id], onDelete: Cascade)
+  vendor    Vendor   @relation(fields: [wid, vendorId], references: [wid, id], onDelete: Cascade)
+
+  @@id([wid, id])
+  @@index([wid, vendorId])
+  @@index([wid, shopId])
+  @@map("purchase_bills")
+}
+
+model VendorPayment {
+  wid       Int
+  id        String
+  vendorId  String
+  billId    String?
+  date      DateTime @db.Date
+  at        DateTime @db.Timestamptz(3)
+  by        String
+  amount    BigInt
+  mode      String
+  reference String
+  cancelled Json?
+  vendor    Vendor   @relation(fields: [wid, vendorId], references: [wid, id], onDelete: Cascade)
+
+  @@id([wid, id])
+  @@index([wid, vendorId])
+  @@map("vendor_payments")
+}
+
+/// People who work in the shops. They cannot log in yet: people with a login are in `members`.
+model Staff {
+  wid       Int
+  id        String
+  name      String
+  phone     String
+  role      String
+  shopIds   String[]
+  seesCost  Boolean
+  workspace Workspace @relation(fields: [wid], references: [wid], onDelete: Cascade)
+
+  @@id([wid, id])
+  @@map("staff")
+}
+
+/// UPI accounts and QR codes of the owner.
+model PayAccount {
+  wid       Int
+  id        String
+  /// The first one is what customers see.
+  position  Int
+  name      String
+  upi       String
+  photo     String?
+  /// Empty means every shop.
+  shopIds   String[]
+  workspace Workspace @relation(fields: [wid], references: [wid], onDelete: Cascade)
+
+  @@id([wid, id])
+  @@map("pay_accounts")
+}
+
+/// Changes already saved in the last days. When the internet breaks and the browser sends one again, it is not saved twice.
+model SavedRequest {
+  wid       Int
+  key       String    @db.Uuid
+  /// The row that was made or changed.
+  resultId  String
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  workspace Workspace @relation(fields: [wid], references: [wid], onDelete: Cascade)
+
+  @@id([wid, key])
+  @@map("saved_requests")
+}
+
+/// A payment for a plan, made with Razorpay. It starts unpaid and is marked only after Razorpay says that the money came.
+model PlanPayment {
+  /// Razorpay's order id.
+  orderId   String    @id
+  wid       Int
+  plan      String
+  stores    Int
+  /// Whole paise.
+  amount    Int
+  by        String
+  /// Razorpay's payment id. Null until it is paid.
+  paymentId String?   @unique
+  paidAt    DateTime? @db.Timestamptz(3)
+  /// The plan was paid until this time.
+  until     DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  workspace Workspace @relation(fields: [wid], references: [wid], onDelete: Cascade)
+
+  @@index([wid, createdAt])
+  @@map("plan_payments")
+}

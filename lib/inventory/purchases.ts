@@ -1,4 +1,4 @@
-import { findVariant, indexStock, stockIn, variantName, type Actor, type Entry, type Outcome, type Product, type State } from "@/lib/inventory/model";
+import { findVariant, indexStock, nextNumber, stockIn, variantName, type Actor, type Entry, type Outcome, type Product, type State } from "@/lib/inventory/model";
 import { ONE, lineTotal } from "@/lib/inventory/quantity";
 import { addDays, daysUntil } from "@/lib/inventory/time";
 
@@ -150,7 +150,7 @@ export function saveOrder(state: State, input: OrderInput, { at, by }: Actor, or
   if (input.lines.length === 0) return fail("noItems");
   const wrong = input.lines.find((line) => !Number.isSafeInteger(line.quantity) || line.quantity <= 0);
   if (wrong) return fail("badQuantity", wrong.variantId);
-  const order: Order = old ? { ...old, ...input } : { ...input, id: `o${state.nextId}`, number: `PO-${state.orders.length + 1}`, at, by, stage: "draft", reason: "" };
+  const order: Order = old ? { ...old, ...input } : { ...input, id: `o${state.nextId}`, number: nextNumber("PO", state.orders, 1), at, by, stage: "draft", reason: "" };
   const orders = old ? state.orders.map((item) => (item.id === order.id ? order : item)) : [order, ...state.orders];
   const vendors = linkProducts(state, input.vendorId, input.lines.map((line) => line.variantId));
   return { ok: true, id: order.id, state: { ...state, orders, vendors, nextId: state.nextId + 1 } };

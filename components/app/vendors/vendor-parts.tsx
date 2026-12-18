@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Empty } from "@/components/app/parts";
+import type { Saved } from "@/components/app/store";
 import { Tabs } from "@/components/app/tabs";
 import { Button } from "@/components/ui/button";
 import { ChoicePill, Dialog, Field, FormError } from "@/components/ui/field";
@@ -69,7 +70,7 @@ export const Missing = () => (
 );
 
 /** Asks why before something is cancelled. `reasons` can be chosen with one tap. `onConfirm` returns the problem, or null when it worked. */
-export function ReasonDialog({ title, lead, action, reasons = [], onConfirm, onClose }: { title: string; lead: string; action: string; reasons?: string[]; onConfirm: (reason: string) => string | null; onClose: () => void }) {
+export function ReasonDialog({ title, lead, action, reasons = [], onConfirm, onClose }: { title: string; lead: string; action: string; reasons?: string[]; onConfirm: (reason: string) => Promise<Saved>; onClose: () => void }) {
   const [reason, setReason] = useState("");
   const [wrong, setWrong] = useState<string>();
   const [problem, setProblem] = useState<string | null>(null);
@@ -79,14 +80,14 @@ export function ReasonDialog({ title, lead, action, reasons = [], onConfirm, onC
       <form
         noValidate
         className="mt-6 grid gap-5"
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
           const parsed = reasonSchema.safeParse(reason);
           setWrong(parsed.error?.issues[0].message);
           if (!parsed.success) return;
-          const failed = onConfirm(parsed.data);
-          setProblem(failed);
-          if (!failed) onClose();
+          const saved = await onConfirm(parsed.data);
+          if (saved.ok) onClose();
+          else setProblem(saved.message);
         }}
       >
         {reasons.length > 0 && (

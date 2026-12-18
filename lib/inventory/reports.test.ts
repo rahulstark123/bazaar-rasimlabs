@@ -17,7 +17,7 @@ const product = (state: State, name: string) => state.products.find((item) => it
 const empty: State = { ...base, sales: [] };
 const bulb = product(base, "LED bulb, 9 W").variants[0].id;
 const dal = product(base, "Toor dal").variants[0].id;
-const sale = (state: State, at: string, lines: { variantId: string; quantity: number }[], shopId = main.id) => must(sell(state, { shopId, payment: "cash", lines }, { by: "Asha", at }));
+const sale = (state: State, at: string, lines: { variantId: string; quantity: number }[], shopId = main.id) => must(sell(state, { shopId, paid: "cash", lines }, { by: "Asha", at }));
 const day = { from: "2026-12-16", to: "2026-12-16" };
 
 describe("sales and profit", () => {

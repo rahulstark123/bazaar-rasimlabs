@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ChoicePill, Dialog, Field, FormError } from "@/components/ui/field";
 import { appText } from "@/data/content";
 import { paymentSchema } from "@/lib/inventory/purchase-schema";
-import { PAY_MODES, isOverdue, payVendor, sumDues, vendorBalance, vendorDues, type PayMode, type Vendor } from "@/lib/inventory/purchases";
+import { PAY_MODES, isOverdue, sumDues, vendorBalance, vendorDues, type PayMode, type Vendor } from "@/lib/inventory/purchases";
 import { daysAgoKey } from "@/lib/inventory/time";
 import { formatPaise, paiseToInput, parseRupees } from "@/lib/money";
 
@@ -28,10 +28,10 @@ export function PaymentDialog({ vendor, bill, onClose }: { vendor: Vendor; bill?
   const left = balance - (parseRupees(typed) ?? 0);
   const problems = formState.errors;
 
-  const submit = handleSubmit((values) => {
-    const problem = store.keep(payVendor(store.state, { ...values, vendorId: vendor.id, billId: bill?.id ?? null }, store.actor()), `${text.saved} ${formatPaise(values.amount)}`);
-    setError(problem);
-    if (!problem) onClose();
+  const submit = handleSubmit(async (values) => {
+    const saved = await store.keep("payVendor", { ...values, vendorId: vendor.id, billId: bill?.id ?? null }, `${text.saved} ${formatPaise(values.amount)}`);
+    if (saved.ok) onClose();
+    else setError(saved.message);
   });
   const fill = (paise: number) => setValue("amount", paiseToInput(paise), { shouldValidate: formState.isSubmitted });
 

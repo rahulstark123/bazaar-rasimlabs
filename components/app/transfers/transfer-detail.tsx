@@ -13,7 +13,7 @@ import { appText } from "@/data/content";
 import { findVariant } from "@/lib/inventory/model";
 import { formatQuantity } from "@/lib/inventory/quantity";
 import { formatDate, formatTime } from "@/lib/inventory/time";
-import { cancelTransfer, missingIn } from "@/lib/inventory/transfers";
+import { missingIn } from "@/lib/inventory/transfers";
 import { cn, newTab } from "@/lib/utils";
 import { whatsappLink } from "@/lib/whatsapp";
 
@@ -23,7 +23,7 @@ const when = (step: { at: string; by: string }) => `${step.by} · ${formatDate(s
 export function TransferDetail() {
   const openForm = useOpenForm();
   const { id } = useParams<{ id: string }>();
-  const { state, keep, actor } = useStore();
+  const { state, keep } = useStore();
   const [cancelling, setCancelling] = useState(false);
   const transfer = state.transfers.find((item) => item.id === id);
   const back = <BackLink href={TRANSFERS}>{text.back}</BackLink>;
@@ -135,7 +135,7 @@ export function TransferDetail() {
           lead={text.cancelText}
           action={text.cancel}
           reasons={text.cancelReasons}
-          onConfirm={(reason) => keep(cancelTransfer(state, transfer.id, reason, actor()), `${transfer.number} ${text.cancelled}`)}
+          onConfirm={(reason) => keep("cancelTransfer", { transferId: transfer.id, reason }, `${transfer.number} ${text.cancelled}`)}
           onClose={() => setCancelling(false)}
         />
       )}

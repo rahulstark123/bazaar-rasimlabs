@@ -220,3 +220,37 @@ summary::-webkit-details-marker {
     display: block;
   }
 }
+
+/* While a change is being saved: buttons wait, and a line moves on top of the page and of an open form. */
+html[data-saving] :is(button, a, select) {
+  pointer-events: none;
+}
+html[data-saving] :is(main, dialog) {
+  cursor: progress;
+}
+html[data-saving] :is(body, dialog[open] > :first-child)::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 60;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--brand), transparent) 0 0 / 40% 100% no-repeat;
+  animation: saving-line 0.9s linear infinite;
+}
+html[data-saving] body::before {
+  position: fixed;
+}
+@keyframes saving-line {
+  from {
+    background-position: -70% 0;
+  }
+  to {
+    background-position: 170% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-saving] :is(body, dialog[open] > :first-child)::before {
+    background: var(--brand);
+    animation: none;
+  }
+}
